@@ -2030,6 +2030,19 @@
   // always short; a full question that happens to use one of these words
   // as ordinary grammar isn't, whatever it's actually asking about.
   const RISKY_SHORT_WORD_PATTERNS = ["location", "city", "portfolio", "website", "address"];
+  // Profile-field keys that, on a long (>60 char) question label, go to the
+  // AI to answer the whole question instead — see fillField.
+  const LONG_QUESTION_PROFILE_KEYS = [
+    "firstName", "lastName", "fullName", "middleName", "email", "phone",
+    "addressStreet", "fullAddress", "addressCity", "addressState", "addressPostalCode", "addressCountry",
+    "location", "currentLocation", "currentCompany", "currentJobTitle", "skills", "totalExperience",
+    "expectedSalary", "noticePeriod", "linkedin", "portfolio", "certifications",
+  ];
+  // Only refused inside a long (>60 char) question — see classify().
+  // "email": confirmed real (UKG/RFA) — "What is the best way to contact
+  // you ... and when are you available? Email, phone, text, etc." got just
+  // the email address.
+  const LONG_QUESTION_RISKY_PATTERNS = ["state", "state/province", "state / province", "province", "email"];
 
   // A field asking for SOMEONE ELSE's details (referrer, emergency contact,
   // reference, supervisor) — never gets the candidate's own name/email/phone,
@@ -2056,7 +2069,14 @@
     // a long sentence and its "city" pattern was refused.
     const visibleLabel = normalize(labelForField(field));
     const isShortLabel = haystack.length <= 20 || (visibleLabel.length > 0 && visibleLabel.length <= 20);
-    const patternIsSafe = (p) => isShortLabel || !RISKY_SHORT_WORD_PATTERNS.includes(p);
+    // Confirmed real (UKG/RFA Engineering): "If another RFA job opportunity
+    // existed in another state, please specify which states ... you would
+    // be willing to relocate to." got the candidate's own state ("Texas").
+    // A real State box can be longer than 20 chars ("State or Province of
+    // Residence"), so these only stop matching inside a full sentence.
+    const isLongQuestion = visibleLabel.length > 60;
+    const patternIsSafe = (p) =>
+      (isShortLabel || !RISKY_SHORT_WORD_PATTERNS.includes(p)) && !(isLongQuestion && LONG_QUESTION_RISKY_PATTERNS.includes(p));
     // Confirmed real, serious (NYU Langone's SilkRoad form): "Referrer's
     // First Name / Last Name / Email Address" got the CANDIDATE's own name
     // and email — claiming they referred themselves. A field about another
@@ -3782,7 +3802,9 @@
     return /\b(street|address|zip|postal|postcode|city|county|state|province|apartment|unit number|suite)\b/.test(n) && n.split(" ").length <= 10;
   }
 
-  async function maybeQueueFieldForClassification(field, signature) {
+  // answerOnly: skip the AI classify step (it could map the question back
+  // onto a plain profile field) and go straight to the answer pass.
+  async function maybeQueueFieldForClassification(field, signature, { answerOnly = false } = {}) {
     if (queuedFieldSignatures.has(signature)) return;
     if (isAddressPartLabel(labelForField(field) || field.getAttribute("aria-label") || field.getAttribute("placeholder") || "")) {
       queuedFieldSignatures.add(signature);
@@ -3966,10 +3988,12 @@
       questionText: label,
       fieldType: field.tagName === "SELECT" ? "select" : field.type || "text",
       options,
+      answerOnly,
     });
   }
 
   async function fillField(field) {
+    await fillCheckpoint();
     const signature = fieldSignature(field);
     // Experience From/To date pickers belong to scanAndFillExperienceDatePickers
     // (matched to the right profile job, month-year format) — never the
@@ -4257,6 +4281,22 @@
       console.log("[AskJobs] hidden address mirror left to the page:", key, "->", fieldLabel);
       return;
     }
+    // The user's rule: a real question (a long label) is read and answered
+    // in full by the AI from the profile and résumé — never filled from one
+    // keyword in it. Confirmed real (UKG/RFA): "...tools ... related to this
+    // position ..." got the job title, "...in another state ... relocate"
+    // got "Texas", "best way to contact you ... Email, phone, text" got
+    // only the email. Text boxes only; short labels still fill directly.
+    if (
+      key &&
+      LONG_QUESTION_PROFILE_KEYS.includes(key) &&
+      (field.tagName === "TEXTAREA" || (field.tagName === "INPUT" && !isComboboxField(field))) &&
+      fieldLabel.length > 60
+    ) {
+      console.log("[AskJobs] long question — sending it to the AI to answer in full (keyword rule", key, "skipped):", fieldLabel);
+      await maybeQueueFieldForClassification(field, signature, { answerOnly: true });
+      return;
+    }
     if (key && field.tagName === "SELECT") {
       console.log("[AskJobs] native <select> classified as", key, "before ever reaching fillScreeningSelect:", fieldLabel);
     }
@@ -4347,7 +4387,11 @@
       // Confirmed real (Seagate's SAP SuccessFactors): "Were you referred for
       // this position?" matched title's "position" and got the job title
       // typed in. A question ("?") is never a job-title/company box.
-      if (field.tagName !== "SELECT" && !fieldLabel.includes("?")) {
+      // Nor is a long sentence without one — confirmed real (UKG/RFA):
+      // "Please list all ... tools ... related to this position ..." and
+      // "...pay or hourly rate expectations if you are to be offered this
+      // position." got the job title. Real Title/Company labels are short.
+      if (field.tagName !== "SELECT" && !fieldLabel.includes("?") && fieldLabel.length <= 60) {
         const rawExperienceKey = classifyStructured(field, EXPERIENCE_FIELD_MATCHERS);
         const experienceKey = ["title", "company"].includes(rawExperienceKey) ? rawExperienceKey : null;
         if (experienceKey) {
@@ -4829,10 +4873,15 @@
       if (!field.value && extensionFilledSignatures.has(signature) && attemptedSignatures.delete(signature)) cleared++;
     }
     if (cleared) console.log("[AskJobs] Fill clicked —", cleared, "field(s) the extension filled earlier are now empty; filling them again");
+    // An explicit Fill click lifts a previous Stop/Pause.
+    if (fillControl.stopped || fillControl.paused) setFillControl({ stopped: false, paused: false }, { relay: false });
     return scanAndFill(root);
   }
 
   async function scanAndFill(root) {
+    // After Stop, the automatic re-scans (page changes, new fields) stay off
+    // until the user clicks Fill again (manualFill clears the flag).
+    if (fillControl.stopped) return;
     if (fillInProgress) {
       rerunQueued = true;
       return;
@@ -4888,10 +4937,14 @@
       await runClassificationPass();
       await flagUnreachableResumeUploadIfNeeded();
       scheduleWipedFieldRecheck();
+    } catch (error) {
+      if (error !== FILL_STOPPED) throw error;
+      console.log("[AskJobs] fill stopped by the user");
+      rerunQueued = false;
     } finally {
       fillInProgress = false;
       setBusy("fill", false);
-      if (rerunQueued) {
+      if (rerunQueued && !fillControl.stopped) {
         rerunQueued = false;
         scanAndFill(root);
       }
@@ -7144,6 +7197,7 @@
     };
 
     for (const job of jobs) {
+      await fillCheckpoint();
       const title = (job.title || "").trim();
       const company = (job.company || "").trim();
       if (!company && !title) continue;
@@ -7273,6 +7327,7 @@
     const descriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(searchInput), "value");
 
     for (const text of desiredTexts) {
+      await fillCheckpoint();
       if (!text) continue;
 
       closeAnyOpenPopup();
@@ -7472,6 +7527,7 @@
   async function fillStructuredComboboxes(container, matchers, entryData) {
     const buttons = container.querySelectorAll('button[aria-haspopup="listbox"]');
     for (const button of buttons) {
+      await fillCheckpoint();
       if (button.disabled) continue;
       const fieldLabel = labelForField(button) || button.getAttribute("aria-label") || button.name || button.id;
       const currentText = normalize(visibleText(button) || "");
@@ -7606,6 +7662,7 @@
     console.log("[AskJobs] structured section: scanning", fields.length, "field(s) with entry data", entryData);
 
     for (const field of fields) {
+      await fillCheckpoint();
       // placeholder sits before the final "Unlabeled field" fallback, not
     // before name/id/aria-label — those are still stronger signals when
     // present, but a field with none of them (confirmed real on Breezy:
@@ -7940,6 +7997,7 @@
     }
 
     for (let i = 0; i < entries.length; i++) {
+      await fillCheckpoint();
       const entryContainer = entryContainers[i] || container;
       await fillStructuredSection(entryContainer, matchers, entries[i]);
     }
@@ -8265,6 +8323,7 @@
     });
 
     for (const input of dateInputs) {
+      await fillCheckpoint();
       const signature = fieldSignature(input);
       if (attemptedSignatures.has(signature)) continue;
       attemptedSignatures.add(signature);
@@ -8314,6 +8373,7 @@
     if (groups.size === 0) return;
 
     for (const [name, groupRadios] of groups) {
+      await fillCheckpoint();
       if (attemptedRadioGroups.has(name)) continue;
       // Already answered (by the page itself or the user) — leave it alone.
       if (groupRadios.some(isRadioChecked)) continue;
@@ -8483,6 +8543,7 @@
 
     let sawDetached = false;
     for (const button of buttons) {
+      await fillCheckpoint();
       // Confirmed real (an Oracle Recruiting form): picking the ZIP made the
       // page rebuild City/State/County mid-loop — the stored triggers went
       // DETACHED and their fills silently did nothing. Skip them (not marked
@@ -8998,6 +9059,7 @@
     }
 
     for (const [fieldsetEl, groupBoxes] of groups) {
+      await fillCheckpoint();
       if (groupBoxes.length < 2) continue;
 
       const legend = fieldsetEl.querySelector("legend");
@@ -9170,6 +9232,7 @@
     }
 
     for (const [parent, groupButtons] of groups) {
+      await fillCheckpoint();
       if (groupButtons.length < 2) continue;
       if (attemptedButtonToggleGroupParents.has(parent)) continue;
 
@@ -9528,6 +9591,11 @@
         #askjobs-fill-btn { background: #C02C2A; color: #fff; box-shadow: 0 4px 10px rgba(192,44,42,0.25); }
         #askjobs-ai-fill-btn { background: #f3f4f6; color: #374151; border: 1px solid #e5e7eb; }
         #askjobs-fill-btn:disabled, #askjobs-ai-fill-btn:disabled { opacity: 0.6; cursor: progress; box-shadow: none; }
+        #askjobs-fill-controls { display: flex; gap: 8px; margin-top: 8px; }
+        #askjobs-fill-controls.hidden { display: none; }
+        #askjobs-fill-controls button { flex: 1; margin: 0; padding: 8px 10px; font-size: 12.5px; font-weight: 600; border-radius: 8px; cursor: pointer; }
+        #askjobs-pause-btn { background: #fff7ed; color: #9a3412; border: 1px solid #fed7aa; }
+        #askjobs-stop-btn { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
         #askjobs-resume-link { margin-top: 10px; font-size: 11.5px; color: #6b7280; background: #f9fafb; border-radius: 8px; padding: 8px 10px; }
         #askjobs-resume-link a { color: #C02C2A; font-weight: 600; text-decoration: none; }
         #askjobs-resume-link a:hover { text-decoration: underline; }
@@ -9572,6 +9640,10 @@
         <div id="askjobs-counter" title="Click to show/hide details">Ready</div>
         <button id="askjobs-fill-btn">Fill this application</button>
         <button id="askjobs-ai-fill-btn">AI-fill remaining questions</button>
+        <div id="askjobs-fill-controls" class="hidden">
+          <button id="askjobs-pause-btn">❚❚ Pause</button>
+          <button id="askjobs-stop-btn">■ Stop</button>
+        </div>
         <div id="askjobs-ai-status" class="hidden"></div>
         <div id="askjobs-ai-results"></div>
         <div id="askjobs-suggest-list"></div>
@@ -9590,6 +9662,15 @@
     setHostPosition(host, shadow.querySelector("#askjobs-position-style"), { top: "16px", right: "16px" });
     shadow.querySelector("#askjobs-fill-btn").addEventListener("click", () => triggerEverywhere("remote-trigger-fill"));
     shadow.querySelector("#askjobs-ai-fill-btn").addEventListener("click", () => triggerEverywhere("remote-trigger-ai-fill"));
+    shadow.querySelector("#askjobs-pause-btn").addEventListener("click", () => {
+      const paused = !fillControl.paused;
+      setFillControl({ paused });
+      showAiStatus(paused ? "Paused — click Resume to continue, or Stop to end the fill." : "");
+    });
+    shadow.querySelector("#askjobs-stop-btn").addEventListener("click", () => {
+      setFillControl({ stopped: true });
+      showAiStatus("Stopped — nothing more will be filled until you click Fill this application again.");
+    });
     renderBusyButtons();
     shadow.querySelector("#askjobs-counter").addEventListener("click", () => {
       const details = shadow.querySelector("#askjobs-field-results");
@@ -9713,6 +9794,41 @@
   }
 
   // Same dispatch pattern as recordResult — see its comment.
+  // Pause / Stop for a running fill or AI-fill pass (panel buttons shown
+  // while busy). Every fill loop calls fillCheckpoint() before its next
+  // field/question: paused -> wait there until Resume; stopped -> abort the
+  // pass (FILL_STOPPED, caught by scanAndFill/handleAiFillClick). Stop also
+  // holds off the automatic re-scans (page changes) until the user clicks
+  // Fill again — otherwise the observer would just start a new pass. The
+  // field being worked on finishes first; nothing is cut off mid-value.
+  const FILL_STOPPED = new Error("fill stopped by the user");
+  const fillControl = { paused: false, stopped: false };
+  async function fillCheckpoint() {
+    if (!fillInProgress && !aiFillRunning) return;
+    while (fillControl.paused && !fillControl.stopped) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    if (fillControl.stopped) throw FILL_STOPPED;
+  }
+
+  // Applies a Pause/Resume/Stop here and relays it to every iframe (forms
+  // like BambooHR's live in one), the same way the Fill buttons reach them.
+  function setFillControl(change, { relay = true } = {}) {
+    Object.assign(fillControl, change);
+    if (change.stopped) fillControl.paused = false;
+    console.log("[AskJobs] fill control:", JSON.stringify(fillControl));
+    if (relay) {
+      for (const iframe of document.querySelectorAll("iframe")) {
+        try {
+          iframe.contentWindow?.postMessage({ source: "askjobs-extension", type: "remote-fill-control", change }, "*");
+        } catch {
+          // Cross-origin frame that rejected the call — nothing to relay to.
+        }
+      }
+    }
+    renderBusyButtons();
+  }
+
   // Busy state for the panel's two buttons: greyed out with "Filling…" /
   // "AI answering…" while a fill or AI-fill pass runs in ANY frame (iframe
   // forms report here like their field results do). Counted per kind so
@@ -9733,11 +9849,16 @@
     busyCounts[kind] = Math.max(0, busyCounts[kind] + (on ? 1 : -1));
     clearTimeout(busySafetyTimer);
     if (busyCounts.fill || busyCounts.ai) {
-      busySafetyTimer = setTimeout(() => {
-        busyCounts.fill = 0;
-        busyCounts.ai = 0;
-        renderBusyButtons();
-      }, 180000);
+      const armSafetyReset = () => {
+        busySafetyTimer = setTimeout(() => {
+          // A paused pass is legitimately idle — keep Resume/Stop available.
+          if (fillControl.paused) return armSafetyReset();
+          busyCounts.fill = 0;
+          busyCounts.ai = 0;
+          renderBusyButtons();
+        }, 180000);
+      };
+      armSafetyReset();
     }
     renderBusyButtons();
   }
@@ -9750,8 +9871,14 @@
     const busy = busyCounts.fill > 0 || busyCounts.ai > 0;
     fillBtn.disabled = busy;
     aiBtn.disabled = busy;
-    fillBtn.textContent = busyCounts.fill > 0 ? "Filling…" : "Fill this application";
-    aiBtn.textContent = busyCounts.ai > 0 ? "AI answering…" : "AI-fill remaining questions";
+    fillBtn.textContent = busyCounts.fill > 0 ? (fillControl.paused ? "Paused" : "Filling…") : "Fill this application";
+    aiBtn.textContent = busyCounts.ai > 0 ? (fillControl.paused ? "Paused" : "AI answering…") : "AI-fill remaining questions";
+    const controls = sidebarShadow.querySelector("#askjobs-fill-controls");
+    const pauseBtn = sidebarShadow.querySelector("#askjobs-pause-btn");
+    if (controls && pauseBtn) {
+      controls.classList.toggle("hidden", !busy);
+      pauseBtn.textContent = fillControl.paused ? "▶ Resume" : "❚❚ Pause";
+    }
   }
 
   function showAiStatus(text) {
@@ -10028,6 +10155,8 @@
   let aiFillRunning = false;
   async function handleAiFillClick() {
     if (aiFillRunning) return;
+    // An explicit AI-fill click lifts a previous Stop/Pause.
+    if (fillControl.stopped || fillControl.paused) setFillControl({ stopped: false, paused: false }, { relay: false });
     aiFillRunning = true;
     setBusy("ai", true);
     try {
@@ -10037,7 +10166,11 @@
         showAiStatus("No open-ended questions found to answer.");
         return;
       }
+      await fillCheckpoint();
       await runQualificationAnswerPass(items);
+    } catch (error) {
+      if (error !== FILL_STOPPED) throw error;
+      console.log("[AskJobs] AI-fill stopped by the user");
     } finally {
       aiFillRunning = false;
       setBusy("ai", false);
@@ -10149,6 +10282,8 @@
       for (const { status, label, detail } of localResultHistory) {
         window.top.postMessage({ source: "askjobs-extension", type: "remote-field-result", status, label, detail }, "*");
       }
+    } else if (event.data.type === "remote-fill-control") {
+      setFillControl(event.data.change || {});
     } else if (event.data.type === "remote-trigger-fill") {
       manualFill(document);
     } else if (event.data.type === "remote-trigger-ai-fill") {
@@ -10211,6 +10346,12 @@
       // pass labelled it visaSponsorshipNeeded and overwrote it with No.
       const localMatcher = item.questionText ? matchRadioQuestion(normalize(item.questionText)) : null;
       const key = localMatcher && radioAnswerForKey(localMatcher.key, normalize(item.questionText)) !== null ? localMatcher.key : classifications[i];
+      // A long question sent to be answered in full — see fillField's
+      // LONG_QUESTION_PROFILE_KEYS check.
+      if (item.answerOnly) {
+        unresolved.push(item);
+        return;
+      }
       if (!key) {
         unresolved.push(item);
         return;

@@ -9352,6 +9352,65 @@
   // file-upload field is found, which can be well after the sidebar
   // renders), so the link likely pointed at "#" even without any iframe
   // involved. Now sets the real href at the moment it's actually shown.
+  // The panel's "⬇ Résumé" / "⬇ Cover letter" buttons: always there,
+  // whether or not the file was attached (the user's request). Same files
+  // the extension attaches — the job's résumé version as a PDF (else the
+  // candidate's primary résumé), and that version's cover letter.
+  function saveDataUrl(dataUrl, fileName) {
+    const anchor = document.createElement("a");
+    anchor.href = dataUrl;
+    anchor.download = fileName;
+    anchor.style.display = "none";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  }
+  async function downloadApplicationDocument(kind) {
+    if (!pendingHandoff?.candidateId) {
+      showAiStatus("Pick a candidate first (Apply from the Consultant app, or the extension popup) — then the résumé and cover letter can be downloaded.");
+      return;
+    }
+    const what = kind === "resume" ? "résumé" : "cover letter";
+    showAiStatus(`Downloading the ${what}…`);
+    try {
+      const fileUrl = await getResumeFileUrl(); // also fills in resumeFileName
+      const baseName = (resumeFileName || "resume").replace(/\.(docx?|pdf)$/i, "");
+      if (kind === "coverLetter") {
+        if (!pendingHandoff?.resumeVersionId) {
+          showAiStatus("No job-specific résumé picked, so there's no cover letter to download.");
+          return;
+        }
+        const result = await sendMessage({ type: "API_FETCH_FILE", path: `/api/v1/resume-versions/${pendingHandoff.resumeVersionId}/cover-letter/pdf` });
+        if (!result?.ok) {
+          showAiStatus(result?.status === 404 ? "This résumé version has no cover letter." : "Couldn't download the cover letter — please try again.");
+          return;
+        }
+        saveDataUrl(result.dataUrl, `${baseName}_Cover_Letter.pdf`);
+        showAiStatus(`Cover letter downloaded (${baseName}_Cover_Letter.pdf).`);
+        return;
+      }
+      if (pendingHandoff?.resumeVersionId) {
+        const pdf = await sendMessage({ type: "API_FETCH_FILE", path: `/api/v1/resume-versions/${pendingHandoff.resumeVersionId}/pdf` });
+        if (pdf?.ok) {
+          saveDataUrl(pdf.dataUrl, `${baseName}.pdf`);
+          showAiStatus(`Résumé downloaded (${baseName}.pdf).`);
+          return;
+        }
+      }
+      // No job version (or its PDF failed): the original résumé file.
+      const original = fileUrl ? await sendMessage({ type: "FETCH_FILE_AS_DATA_URL", url: fileUrl }) : null;
+      if (!original?.ok) {
+        showAiStatus("Couldn't download the résumé — please try again.");
+        return;
+      }
+      saveDataUrl(original.dataUrl, resumeFileName || "resume.pdf");
+      showAiStatus(`Résumé downloaded (${resumeFileName || "resume.pdf"}).`);
+    } catch (error) {
+      console.warn("[AskJobs] document download failed:", kind, error);
+      showAiStatus(`Couldn't download the ${what} — please try again.`);
+    }
+  }
+
   function showManualResumePrompt() {
     if (!resumeFileUrl) return;
     if (window.self !== window.top) {
@@ -9622,6 +9681,10 @@
         .field-text { flex: 1 1 auto; min-width: 0; }
         .field-label { font-size: 12px; font-weight: 500; color: #1f2937; word-break: break-word; }
         .field-detail { font-size: 11px; color: #9ca3af; margin-top: 1px; word-break: break-word; }
+        #askjobs-download-row { display: flex; gap: 8px; margin-top: 8px; }
+        #askjobs-download-row button { flex: 1; width: auto !important; margin: 0 !important; padding: 7px 10px !important; font-size: 12px !important;
+                                       font-weight: 600; border-radius: 8px; cursor: pointer; background: #fff; color: #374151; border: 1px solid #d1d5db; }
+        #askjobs-download-row button:disabled { opacity: 0.6; cursor: default; }
         #askjobs-suggest-list { margin-top: 10px; border-top: 1px solid #f1f2f4; padding-top: 8px; }
         .suggest-heading { font-size: 11px; font-weight: 600; color: #6b7280; margin-bottom: 4px; }
         .suggest-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; border-bottom: 1px solid #f6f7f8; }
@@ -9643,6 +9706,10 @@
         <div id="askjobs-fill-controls" class="hidden">
           <button id="askjobs-pause-btn">❚❚ Pause</button>
           <button id="askjobs-stop-btn">■ Stop</button>
+        </div>
+        <div id="askjobs-download-row">
+          <button id="askjobs-dl-resume-btn" title="Download the résumé for this application">⬇ Résumé</button>
+          <button id="askjobs-dl-cover-btn" title="Download the cover letter for this application">⬇ Cover letter</button>
         </div>
         <div id="askjobs-ai-status" class="hidden"></div>
         <div id="askjobs-ai-results"></div>
@@ -9671,6 +9738,17 @@
       setFillControl({ stopped: true });
       showAiStatus("Stopped — nothing more will be filled until you click Fill this application again.");
     });
+    for (const [id, kind] of [["#askjobs-dl-resume-btn", "resume"], ["#askjobs-dl-cover-btn", "coverLetter"]]) {
+      const btn = shadow.querySelector(id);
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          await downloadApplicationDocument(kind);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
     renderBusyButtons();
     shadow.querySelector("#askjobs-counter").addEventListener("click", () => {
       const details = shadow.querySelector("#askjobs-field-results");

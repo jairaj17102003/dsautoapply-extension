@@ -1146,6 +1146,79 @@
   // shapes generically, reusing the same infrastructure already built for
   // every other native-select/custom-combobox field in this file, rather
   // than anything specific to one site's widget.
+  // Any Workday application page: its job sites run on several domains
+  // (myworkdayjobs.com, myworkdaysite.com, myworkday.com — confirmed real:
+  // Equiti on wd12.myworkdaysite.com crashed the same way UMG did) and
+  // some companies host it on their own, so Workday's own widget markup
+  // counts too.
+  function isWorkdayPage() {
+    return /(^|\.)myworkday(jobs|site)?\.com$/.test(location.hostname) || !!document.querySelector("[data-uxi-widget-type]");
+  }
+
+  // Workday promptOption list, picked without typing: click the box open,
+  // scroll the (batch-loaded) list until the country shows, click it.
+  // Returns the picked option's text, false when the list opened but the
+  // country never appeared, or null when no list opened (caller falls back).
+  async function pickPromptOptionByScrolling(input, country) {
+    const wanted = normalize(country);
+    const dial = PHONE_DIAL_CODES[country];
+    const isWanted = (text) => {
+      const t = normalize(text);
+      return t.startsWith(wanted) && !/minor outlying/.test(t) && (!dial || new RegExp(`\\+${dial}\\b`).test(text));
+    };
+    let box = input.parentElement;
+    for (let depth = 0; depth < 6 && box && !box.querySelector('[data-automation-id="selectedItem"]'); depth++) box = box.parentElement;
+    const shownNow = () => Array.from((box || document).querySelectorAll('[data-automation-id="selectedItem"]')).map((el) => el.textContent.trim());
+    const already = shownNow().find(isWanted);
+    if (already) return already;
+
+    const visibleOptions = () => Array.from(document.querySelectorAll('[data-automation-id="promptOption"]')).filter((o) => o.offsetParent);
+    // The input that opens the list is the picker's selectinput (what the
+    // live test clicked) — the phone-code finder can hand over the inner
+    // searchBox instead, and clicking that opened nothing.
+    let opener = input;
+    for (let node = input, depth = 0; node && depth < 8; node = node.parentElement, depth++) {
+      const found = node.querySelector?.('input[data-uxi-widget-type="selectinput"]');
+      if (found) {
+        opener = found;
+        break;
+      }
+    }
+    opener.click();
+    let options = [];
+    for (let i = 0; i < 8 && options.length === 0; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      options = visibleOptions();
+    }
+    if (options.length === 0) {
+      console.log("[AskJobs] Workday list: no options opened after clicking", opener.getAttribute("data-uxi-widget-type") || opener.getAttribute("data-automation-id") || opener.tagName, "— falling back");
+      return null;
+    }
+    let scroller = options[0].parentElement;
+    while (scroller && scroller.scrollHeight <= scroller.clientHeight) scroller = scroller.parentElement;
+    let target = null;
+    for (let step = 0; step < 60 && !target; step++) {
+      target = visibleOptions().find((o) => isWanted(o.textContent || ""));
+      if (target || !scroller) break;
+      scroller.scrollTop += scroller.clientHeight * 0.8;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    if (!target) {
+      console.log("[AskJobs] Workday list: no option for", country, "after scrolling — not typing (it crashes some Workday forms)");
+      return false;
+    }
+    const text = target.textContent.trim();
+    target.scrollIntoView({ block: "nearest" });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    target.click();
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    // The chosen item's marker, or failing that its text in the box (what the
+    // live test saw: "...MinimizedUnited States of America (+1)").
+    const ok = shownNow().some(isWanted) || ((box || input.parentElement)?.textContent || "").includes(text);
+    console.log("[AskJobs] Workday list: picked", text, "by scrolling —", ok ? "box shows it" : `box shows ${JSON.stringify(shownNow())}`);
+    return ok ? text : false;
+  }
+
   async function fillNearbyCountrySelector(phoneField) {
     const country = countryForPhoneSelector();
     if (!country) {
@@ -1179,6 +1252,18 @@
       return;
     }
 
+    // Confirmed real (UMG's Workday, tested live): TYPING into this picker's
+    // search crashed Workday's own form ("Something went wrong"), while
+    // clicking it open, scrolling the list and clicking the country worked
+    // — and replaced the pre-selected "India (+91)". Tried first; the
+    // type-and-pick flow below only runs when no list opens at all.
+    if (isMultiselectSearchBox(selector)) {
+      const picked = await pickPromptOptionByScrolling(selector, country);
+      if (picked !== null) {
+        recordResult(picked ? "filled" : "skipped", "Phone country code", picked ? `${picked} (from your phone number)` : `Couldn't find "${country}" in the list — please choose it directly`);
+        return;
+      }
+    }
     // Workday's searchBox multiselect needs its own type-and-pick flow.
     const filled = isMultiselectSearchBox(selector)
       ? await fillMultiselectSearch(selector, [country], "Phone country code")
@@ -2050,7 +2135,10 @@
   // Langone's SilkRoad form: "Referrer's First Name/Last Name/Email").
   const CANDIDATE_IDENTITY_KEYS = ["firstName", "lastName", "fullName", "middleName", "preferredName", "email", "phone"];
   function isAboutAnotherPerson(normalizedText) {
-    return /\b(referrer|referrers|referred by|who referred|referring employee|emergency contact|reference name|references?|supervisor|supervisors|spouse|next of kin)\b/.test(normalizedText);
+    // "reference(s)" — but not "make reference to …" (confirmed real,
+    // Canonical: a question asking the candidate to justify their grades
+    // was skipped as a referee's details and never answered).
+    return /\b(referrer|referrers|referred by|who referred|referring employee|emergency contact|reference name|references?(?! to\b)|supervisor|supervisors|spouse|next of kin)\b/.test(normalizedText);
   }
 
   function classify(field) {
@@ -3817,6 +3905,12 @@
       ""
     ).trim();
     if (label.length < 10 || label.length > MAX_QUESTION_LABEL_LENGTH) return;
+    // EEO dropdowns (Hispanic/Latino, race, veteran, ...) are answered from
+    // the candidate's EEO profile by the combobox scan — confirmed real
+    // (Canonical's Greenhouse): "Are you Hispanic/Latino?" was queued here
+    // first, the scan then skipped it as already queued, and the AI picked
+    // "Decline To Self Identify" instead of the saved answer (No).
+    if (isComboboxField(field) && isSensitiveSelfIdQuestion(normalize(label))) return;
     // Someone else's details (referrer, emergency contact...) — never sent to
     // the AI passes, which answered "Referrer's First Name" with the
     // candidate's own name (confirmed real: NYU Langone).
@@ -4364,6 +4458,17 @@
             }
           }
           recordResult(pickedTerm ? "filled" : "skipped", fieldLabel, pickedTerm ? `${pickedTerm} (from the list)` : "No LinkedIn or careers option found — please choose directly");
+          return;
+        }
+        // Confirmed real (UMG's Workday, stack trace): typing "LinkedIn" into
+        // this question's list picker (a selectinput, not a text box) crashed
+        // Workday's form ("Something went wrong"), and every field after it
+        // failed. Never typed into; left for the user to pick from the list.
+        // On Workday the question is a "Select One" dropdown button; the text
+        // input found here is a hidden companion, so any Workday page goes to
+        // the dropdown scan (LinkedIn first, then careers) instead.
+        if (field.getAttribute("data-uxi-widget-type") === "selectinput" || isWorkdayPage()) {
+          console.log("[AskJobs] referral source on Workday — not typing into it (it crashes the form); leaving it to the dropdown scan:", fieldLabel);
           return;
         }
         const filled = setNativeValue(field, "LinkedIn");
@@ -8734,7 +8839,11 @@
       // Deliberately excludes startDate/endDate: those match "Start/End
       // date month" comboboxes too, whose real options are spelled-out
       // month names, not a fuzzy match target for a full stored date string.
-      const rawEducationKey = classifyStructured(button, EDUCATION_FIELD_MATCHERS);
+      // Not on a question — confirmed real (Canonical's Greenhouse): "How did
+      // you perform in mathematics at high school?" matched "school" and
+      // searched its grade list for "Trine University". Real School / Degree
+      // / Discipline labels are short and never a question.
+      const rawEducationKey = fieldLabel.includes("?") || fieldLabel.length > 60 ? null : classifyStructured(button, EDUCATION_FIELD_MATCHERS);
       const educationKey = ["institution", "degree", "field"].includes(rawEducationKey) ? rawEducationKey : null;
       if (educationKey) {
         attemptedSignatures.add(signature);

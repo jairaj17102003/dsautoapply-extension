@@ -53,6 +53,8 @@
     "https://*.catsone.com/*",
     "https://*.bamboohr.com/*",
     "https://*.talemetry.com/*",
+    "https://*.comeet.co/*",
+    "https://*.comeet.com/*",
 
     "https://*.linkedin.com/*",
     "https://linkedin.com/*",
@@ -192,6 +194,8 @@
         "https://*.catsone.com/*",
         "https://*.bamboohr.com/*",
         "https://*.talemetry.com/*",
+        "https://*.comeet.co/*",
+        "https://*.comeet.com/*",
 
         "https://*.linkedin.com/*",
         "https://linkedin.com/*",

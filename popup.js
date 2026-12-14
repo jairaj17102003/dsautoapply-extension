@@ -28,7 +28,7 @@ async function reinjectThenMessage(tabId, message) {
   try {
     await chrome.scripting.executeScript({ target: { tabId }, files: ["content-script.js"] });
   } catch (error) {
-    console.warn("[AskJobs] re-injection failed (page may not allow it):", error);
+    console.warn("[DsAutoapply] re-injection failed (page may not allow it):", error);
   }
   chrome.tabs.sendMessage(tabId, message);
 }
@@ -291,11 +291,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       statusEl.className = "status disconnected";
       enableBtn.textContent = "Enable on this site";
       enableBtn.disabled = false;
-      console.error("[AskJobs] injection after permission grant failed:", error);
+      console.error("[DsAutoapply] injection after permission grant failed:", error);
       return;
     }
 
-    statusEl.textContent = `Connected to ${(chrome.runtime.getManifest().short_name || "AskJobs").replace(/ Autofill$/, "")}`;
+    statusEl.textContent = `Connected to ${(chrome.runtime.getManifest().short_name || "DsAutoapply").replace(/ Autofill$/, "")}`;
     statusEl.className = "status connected";
     wireFillButton();
   });

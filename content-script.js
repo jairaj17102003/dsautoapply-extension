@@ -1,11 +1,11 @@
 
 /**
- * AskJobs Apply with Autofill — content script.
+ * DsAutoapply Apply with Autofill — content script.
  *
  * Runs only on the ATS domains listed in manifest.json's content_scripts
  * (a small starter allowlist, not <all_urls>). Scans the page for form
  * fields — including ones that render later via JS (SPA/multi-step ATS
- * forms) — and fills them from the user's AskJobs profile/resume data.
+ * forms) — and fills them from the candidate's profile/resume data.
  * Never auto-submits; the user always clicks submit themselves.
  */
 (function () {
@@ -13,11 +13,11 @@
   window.__askjobsAutofillInjected = true;
 
   // Brand shown in the on-page panel — read from THIS extension's own
-  // manifest short_name ("DsAutoapply Autofill" / "AskJobs Autofill"), so
-  // the same content script serves both builds. Bubble initials come from
-  // the first word's capitals ("DsAutoapply" -> "DA", "AskJobs" -> "AJ").
-  const BRAND_NAME = chrome.runtime.getManifest?.().short_name || "AskJobs Autofill";
-  const BRAND_INITIALS = (BRAND_NAME.split(" ")[0].match(/[A-Z]/g) || ["A", "J"]).slice(0, 2).join("");
+  // manifest short_name ("DsAutoapply Autofill"), so a renamed build needs
+  // no code change. Bubble initials come from the first word's capitals
+  // ("DsAutoapply" -> "DA").
+  const BRAND_NAME = chrome.runtime.getManifest?.().short_name || "DsAutoapply Autofill";
+  const BRAND_INITIALS = (BRAND_NAME.split(" ")[0].match(/[A-Z]/g) || ["D", "A"]).slice(0, 2).join("");
 
   // Confirmed real (Ashby's RevenueCat application): a GDPR consent
   // checkbox's real label ("I acknowledge the GDPR Candidate Privacy
@@ -54,7 +54,7 @@
     // Confirmed real (a BrassRing "Create Profile" candidate portal): a
     // bare "Username" field under its own "Security Information" section,
     // asking the candidate to set up a login for THAT site — distinct from
-    // both the candidate's regular contact email (above) and their AskJobs
+    // both the candidate's regular contact email (above) and their Candidate
     // portal login. Excluded from platform-specific "___ username" fields
     // (GitHub/LinkedIn/etc.), which mean something else entirely.
     {
@@ -1125,7 +1125,7 @@
       if (scroller.scrollTop === before) break;
     }
     if (!row) {
-      console.log("[AskJobs] vue phone country picker: no row for", country);
+      console.log("[DsAutoapply] vue phone country picker: no row for", country);
       selector.blur();
       return false;
     }
@@ -1191,7 +1191,7 @@
       options = visibleOptions();
     }
     if (options.length === 0) {
-      console.log("[AskJobs] Workday list: no options opened after clicking", opener.getAttribute("data-uxi-widget-type") || opener.getAttribute("data-automation-id") || opener.tagName, "— falling back");
+      console.log("[DsAutoapply] Workday list: no options opened after clicking", opener.getAttribute("data-uxi-widget-type") || opener.getAttribute("data-automation-id") || opener.tagName, "— falling back");
       return null;
     }
     let scroller = options[0].parentElement;
@@ -1204,7 +1204,7 @@
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
     if (!target) {
-      console.log("[AskJobs] Workday list: no option for", country, "after scrolling — not typing (it crashes some Workday forms)");
+      console.log("[DsAutoapply] Workday list: no option for", country, "after scrolling — not typing (it crashes some Workday forms)");
       return false;
     }
     const text = target.textContent.trim();
@@ -1215,19 +1215,19 @@
     // The chosen item's marker, or failing that its text in the box (what the
     // live test saw: "...MinimizedUnited States of America (+1)").
     const ok = shownNow().some(isWanted) || ((box || input.parentElement)?.textContent || "").includes(text);
-    console.log("[AskJobs] Workday list: picked", text, "by scrolling —", ok ? "box shows it" : `box shows ${JSON.stringify(shownNow())}`);
+    console.log("[DsAutoapply] Workday list: picked", text, "by scrolling —", ok ? "box shows it" : `box shows ${JSON.stringify(shownNow())}`);
     return ok ? text : false;
   }
 
   async function fillNearbyCountrySelector(phoneField) {
     const country = countryForPhoneSelector();
     if (!country) {
-      console.log("[AskJobs] phone country selector skipped — no country set in your profile");
+      console.log("[DsAutoapply] phone country selector skipped — no country set in your profile");
       return;
     }
     const selector = findNearbyCountrySelector(phoneField);
     if (!selector) {
-      console.log("[AskJobs] phone country selector skipped — no nearby selector found");
+      console.log("[DsAutoapply] phone country selector skipped — no nearby selector found");
       return;
     }
     const signature = fieldSignature(selector);
@@ -1273,7 +1273,7 @@
 
   // Gender and disability status ARE actual stored, opt-in fields (unlike
   // the rest of the sensitive list above) — the candidate explicitly chose
-  // to set them (in their AskJobs profile for gender, in Settings ->
+  // to set them (in their candidate profile for gender, in Settings ->
   // Screening Questions for disability status), so suggesting them back
   // isn't a guess, it's their own stated answer. Still never auto-inserted:
   // rendered as a review-before-insert card like every other AI/stored-data
@@ -1349,11 +1349,10 @@
   }
 
   let profile = null;
-  // Our Candidate model has no equivalent of OG's per-user jobPreferences
-  // (salary/shift/availability/disability status) — always null here, which
-  // every reader already treats as "nothing to suggest, leave for the
-  // consultant to answer" via optional chaining, same as an OG candidate who
-  // never set these.
+  // Our Candidate model has no per-user jobPreferences (salary/shift/
+  // availability/disability status) — always null here, which every reader
+  // already treats as "nothing to suggest, leave for the consultant to
+  // answer" via optional chaining.
   let jobPreferences = null;
   // Raw CandidateEeoProfile doc, kept separately from jobPreferences —
   // sensitiveSelfIdFreeText/SingleValue/CheckboxTargets below read this
@@ -1387,7 +1386,7 @@
   const MIN_JD_MATCHED_SKILLS = 5;
   // Pre-generated at optimization time (ResumeVersion.coverLetter) — fetched
   // alongside the resume file/skills in getResumeFileUrl(), not generated
-  // on demand like OG's version.
+  // on demand.
   let resumeCoverLetter = null;
   // Plain-text rendering of the resume (ResumeVersion.content, or
   // MasterResume.parsedText as fallback) — confirmed real (a BrassRing
@@ -1532,7 +1531,10 @@
     const results = Array.from(scope.querySelectorAll(selector));
     const all = scope.querySelectorAll("*");
     for (const el of all) {
-      if (el.shadowRoot) {
+      // Our own sidebar lives in an open shadow root too — its boxes (the
+      // AI answer boxes, the "Ask about a question" box) are never form
+      // fields, so the scan never looks inside it.
+      if (el.shadowRoot && el.id !== "dsautoapply-autofill-host") {
         results.push(...deepQueryAll(el.shadowRoot, selector));
       }
     }
@@ -1675,7 +1677,7 @@
       present[present.length - 1]?.[0].blur();
       await sleep(150);
       if (matches()) return true;
-      console.log("[AskJobs] segmented date didn't take on the first try — got", present.map(([i]) => i.value).join("/"), "; retrying slower");
+      console.log("[DsAutoapply] segmented date didn't take on the first try — got", present.map(([i]) => i.value).join("/"), "; retrying slower");
     }
     return matches();
   }
@@ -2195,11 +2197,11 @@
 
   // `profile` here is a Candidate doc straight from GET /candidates/:id (flat
   // fields — firstName/lastName/email/phone/address/linkedinUrl/githubUrl/
-  // portfolioUrl/currentJobTitle/dob), not OG's nested personalInfo/address
+  // portfolioUrl/currentJobTitle/dob), not a nested personalInfo/address
   // object. Candidate.address is a single free-text string, not a
   // {street,city,state,postalCode,country} object, so the structured
-  // sub-fields have nothing to return — same as an OG candidate who never
-  // filled those in, not a special case. Inventing a parser to split one
+  // sub-fields have nothing to return — treated like any unfilled field,
+  // not a special case. Inventing a parser to split one
   // address string into sub-fields would be exactly the kind of guessing
   // this file deliberately avoids everywhere else; only the generic
   // single-field "location" category gets a value.
@@ -2636,19 +2638,19 @@
     };
     const picker = () => ownPicker() || pageWidePicker();
     if (!picker()) {
-      console.log("[AskJobs] month popup: didn't open");
+      console.log("[DsAutoapply] month popup: didn't open");
       return null;
     }
     for (let step = 0; step < 60; step++) {
       const shown = Number((picker()?.querySelector(".react-datepicker-year-header")?.textContent || "").trim());
       if (!shown) {
-        console.log("[AskJobs] month popup: no year heading");
+        console.log("[DsAutoapply] month popup: no year heading");
         return false;
       }
       if (shown === year) break;
       const arrow = picker()?.querySelector(shown > year ? ".react-datepicker__navigation--previous" : ".react-datepicker__navigation--next");
       if (!arrow) {
-        console.log("[AskJobs] month popup: no", shown > year ? "previous" : "next", "arrow (heading", shown, ")");
+        console.log("[DsAutoapply] month popup: no", shown > year ? "previous" : "next", "arrow (heading", shown, ")");
         return false;
       }
       arrow.click();
@@ -2661,7 +2663,7 @@
         after = Number((picker()?.querySelector(".react-datepicker-year-header")?.textContent || "").trim());
       }
       if (after === shown) {
-        console.log("[AskJobs] month popup: arrow click didn't change the year (still", shown, ")");
+        console.log("[DsAutoapply] month popup: arrow click didn't change the year (still", shown, ")");
         return false;
       }
     }
@@ -2676,7 +2678,7 @@
     // Leave the box so its popup closes before the next date box opens its own.
     field.blur();
     field.dispatchEvent(new Event("blur", { bubbles: true }));
-    console.log("[AskJobs] date picked from the month popup:", formattedValue, ok ? "(set)" : `(box shows "${field.value}")`);
+    console.log("[DsAutoapply] date picked from the month popup:", formattedValue, ok ? "(set)" : `(box shows "${field.value}")`);
     return ok;
   }
 
@@ -2708,7 +2710,7 @@
     field.dispatchEvent(new Event("blur", { bubbles: true }));
     await new Promise((resolve) => setTimeout(resolve, 200));
     const ok = (field.value || "").replace(/\D/g, "") === digits;
-    console.log("[AskJobs] Workable date typed as digits + Enter:", digits, ok ? `-> "${field.value}" (set)` : `-> box shows "${field.value}" — trying the month popup`);
+    console.log("[DsAutoapply] Workable date typed as digits + Enter:", digits, ok ? `-> "${field.value}" (set)` : `-> box shows "${field.value}" — trying the month popup`);
     return ok;
   }
 
@@ -2754,10 +2756,10 @@
       if (picked === false) {
         field.blur();
         field.dispatchEvent(new Event("blur", { bubbles: true }));
-        console.log("[AskJobs] Workable date: month popup couldn't reach", formattedValue, "— left for the user");
+        console.log("[DsAutoapply] Workable date: month popup couldn't reach", formattedValue, "— left for the user");
         return false;
       }
-      console.log("[AskJobs] Workable date: month popup didn't open for", formattedValue, "— typing it instead");
+      console.log("[DsAutoapply] Workable date: month popup didn't open for", formattedValue, "— typing it instead");
       const setValue = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set;
       field.focus();
       setValue.call(field, formattedValue);
@@ -2775,7 +2777,7 @@
       // and closed the whole application (back to the job's Apply button).
       field.blur();
       field.dispatchEvent(new Event("blur", { bubbles: true }));
-      console.log("[AskJobs] Workable date: typed", formattedValue, "didn't stick either (box shows", JSON.stringify(field.value), ") — left for the user");
+      console.log("[DsAutoapply] Workable date: typed", formattedValue, "didn't stick either (box shows", JSON.stringify(field.value), ") — left for the user");
       return false;
     }
     setNativeValue(field, formattedValue);
@@ -3024,7 +3026,7 @@
     const value = field.value || "";
     if (!limit || value.length <= limit) return value;
     const fitted = fitTextToLimit(value, limit);
-    console.log("[AskJobs] text was", value.length, "characters; the field allows", limit, "— shortened to", fitted.length);
+    console.log("[DsAutoapply] text was", value.length, "characters; the field allows", limit, "— shortened to", fitted.length);
     setNativeValue(field, fitted);
     await new Promise((resolve) => setTimeout(resolve, 150));
     return field.value || "";
@@ -3044,7 +3046,7 @@
 
   // Looks up the resume's file URL fresh, on-demand — not pre-fetched once
   // at page load and cached for however long it takes to reach the actual
-  // upload step. Confirmed real reliability issue (OG): a multi-step ATS
+  // upload step. Confirmed real reliability issue: a multi-step ATS
   // form can take several pages/minutes to reach the resume field, and
   // fetching the URL only once at init() time meant attaching it later
   // depended on that value still being good far downstream. Fetching right
@@ -3053,13 +3055,12 @@
   // sidebar's manual-download-link and any later attempt on the same page
   // don't redo the same network round trip.
   // Falls back to the candidate's saved master resume (GET
-  // /candidates/:candidateId/master-resume) — same shape as OG's "no
-  // job-specific resume" fallback, just sourced from our own MasterResume
-  // model instead of a resumes-metadata list. Our endpoints return the plain
-  // object directly (no OG-style {data: {data: {...}}} envelope).
+  // /candidates/:candidateId/master-resume) when there's no job-specific
+  // resume. Our endpoints return the plain object directly (no
+  // {data: {data: {...}}} envelope).
   async function getMasterResumeFallback(candidateId) {
     const result = await sendMessage({ type: "API_FETCH", path: `/api/v1/candidates/${candidateId}/master-resume` });
-    console.log("[AskJobs] master resume fallback fetch result:", result);
+    console.log("[DsAutoapply] master resume fallback fetch result:", result);
     if (!result?.ok) return { fileUrl: null, fileName: null, skills: [], rawText: null };
     return {
       fileUrl: result.data?.downloadUrl || null,
@@ -3084,13 +3085,13 @@
         type: "API_FETCH",
         path: `/api/v1/resume-versions/${pendingHandoff.resumeVersionId}`,
       });
-      console.log("[AskJobs] skills late-refetch (resume version) result:", resumeResult);
+      console.log("[DsAutoapply] skills late-refetch (resume version) result:", resumeResult);
       const skills = resumeResult?.ok ? flattenSkills(resumeResult.data?.version?.structuredContent?.skills) : [];
       if (skills.length) return skills;
     }
     if (pendingHandoff?.candidateId) {
       const fallback = await getMasterResumeFallback(pendingHandoff.candidateId);
-      console.log("[AskJobs] skills late-refetch (master resume fallback) skills:", fallback.skills);
+      console.log("[DsAutoapply] skills late-refetch (master resume fallback) skills:", fallback.skills);
       if (fallback.skills.length) return fallback.skills;
     }
     return [];
@@ -3114,7 +3115,7 @@
         type: "API_FETCH",
         path: `/api/v1/resume-versions/${pendingHandoff.resumeVersionId}`,
       });
-      console.log("[AskJobs] on-demand resume version fetch result:", resumeResult);
+      console.log("[DsAutoapply] on-demand resume version fetch result:", resumeResult);
       if (resumeResult?.ok) {
         resumeFileUrl = resumeResult.data?.downloadUrl || null;
         resumeFileName = resumeResult.data?.version?.fileName || null;
@@ -3132,7 +3133,7 @@
         resumeIsFallbackPrimary = true;
         if (!resumeSkills.length) resumeSkills = fallback.skills;
         if (!resumeRawText) resumeRawText = fallback.rawText;
-        console.log("[AskJobs] no job-specific resume version available — using master resume as fallback:", resumeFileUrl);
+        console.log("[DsAutoapply] no job-specific resume version available — using master resume as fallback:", resumeFileUrl);
       }
     }
 
@@ -3198,10 +3199,10 @@
           input.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
           if (pdfAssigned) return { attached: true, fileMissing: false };
         } else {
-          console.warn("AskJobs Autofill: PDF resume export failed, falling back to the original file", pdfResult);
+          console.warn("DsAutoapply Autofill: PDF resume export failed, falling back to the original file", pdfResult);
         }
       } catch (error) {
-        console.warn("AskJobs Autofill: PDF resume attach failed, falling back to the original file", error);
+        console.warn("DsAutoapply Autofill: PDF resume attach failed, falling back to the original file", error);
       }
     }
 
@@ -3220,12 +3221,12 @@
       // automatically instead of leaving the candidate stuck until they
       // manually reload the page.
       if (!fetchResult?.ok && (fetchResult?.status === 400 || fetchResult?.status === 403)) {
-        console.warn("AskJobs Autofill: resume URL looks expired, fetching a fresh one and retrying once", fetchResult);
+        console.warn("DsAutoapply Autofill: resume URL looks expired, fetching a fresh one and retrying once", fetchResult);
         fileUrl = await getResumeFileUrl(true);
         if (fileUrl) fetchResult = await sendMessage({ type: "FETCH_FILE_AS_DATA_URL", url: fileUrl });
       }
       if (!fetchResult?.ok) {
-        console.warn("AskJobs Autofill: resume fetch via background failed", fetchResult);
+        console.warn("DsAutoapply Autofill: resume fetch via background failed", fetchResult);
         return { attached: false, fileMissing: fetchResult?.status === 404 };
       }
 
@@ -3253,7 +3254,7 @@
       input.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
       return { attached: assigned, fileMissing: false };
     } catch (error) {
-      console.warn("AskJobs Autofill: resume auto-attach failed", error);
+      console.warn("DsAutoapply Autofill: resume auto-attach failed", error);
       return { attached: false, fileMissing: false };
     }
   }
@@ -3279,7 +3280,7 @@
         path: `/api/v1/resume-versions/${pendingHandoff.resumeVersionId}/cover-letter/pdf`,
       });
       if (!result?.ok) {
-        console.warn("[AskJobs] cover letter PDF fetch failed", result);
+        console.warn("[DsAutoapply] cover letter PDF fetch failed", result);
         return {
           attached: false,
           reason:
@@ -3318,7 +3319,7 @@
             const block = live.closest('[data-testid="field"], fieldset, .form-field') || live.parentElement?.parentElement?.parentElement;
             const shown = (block?.textContent || "").includes(file.name);
             if (!shown && (live !== input || live.files.length === 0)) {
-              console.log(`[AskJobs] cover letter was cleared after attaching (site re-render) — re-attaching (${delay / 1000}s check)`);
+              console.log(`[DsAutoapply] cover letter was cleared after attaching (site re-render) — re-attaching (${delay / 1000}s check)`);
               attachTo(live);
             }
           }, delay);
@@ -3328,7 +3329,7 @@
         ? { attached: true }
         : { attached: false, reason: "The site refused the file — attach manually" };
     } catch (error) {
-      console.warn("[AskJobs] cover letter attach failed", error);
+      console.warn("[DsAutoapply] cover letter attach failed", error);
       return { attached: false, reason: "Couldn't attach the cover letter — attach manually" };
     }
   }
@@ -3388,12 +3389,12 @@
         await sleep(150);
         const input = findNewInput();
         if (input) {
-          console.log("[AskJobs] upload tile opened a file input:", normalize(label.textContent));
+          console.log("[DsAutoapply] upload tile opened a file input:", normalize(label.textContent));
           return attach(input);
         }
       }
     }
-    console.log("[AskJobs] upload tile found but no file input appeared after clicking:", normalize(label.textContent));
+    console.log("[DsAutoapply] upload tile found but no file input appeared after clicking:", normalize(label.textContent));
     return null;
   }
 
@@ -3431,7 +3432,7 @@
     if (uploadTilesTried) return false;
     uploadTilesTried = true;
     if (tileUploadsSoFar() >= 4) {
-      console.log("[AskJobs] upload tiles: already uploaded", tileUploadsSoFar(), "times in this tab — not uploading again");
+      console.log("[DsAutoapply] upload tiles: already uploaded", tileUploadsSoFar(), "times in this tab — not uploading again");
       return false;
     }
     const resumeResult = await attachViaUploadTile(RESUME_TILE_TEXT, attachResumeFile);
@@ -3477,11 +3478,11 @@
         await new Promise((resolve) => setTimeout(resolve, 500));
         hasTile = findTile();
       }
-      console.log("[AskJobs] upload tiles: waited for SAP's tiles — waiting tile found?", hasTile);
+      console.log("[DsAutoapply] upload tiles: waited for SAP's tiles — waiting tile found?", hasTile);
     }
     if (!hasTile || !(await tryUploadTiles())) return;
     showAiStatus("Uploaded a file — waiting for the site to read it before filling…");
-    console.log("[AskJobs] upload tile attached — waiting for the site to parse/reload before filling");
+    console.log("[DsAutoapply] upload tile attached — waiting for the site to parse/reload before filling");
     await new Promise((resolve) => setTimeout(resolve, 10000));
     showAiStatus("");
   }
@@ -3523,7 +3524,7 @@
     if (dayforceSavedCardCount() > 0) {
       markDayforceResumeInputsAttempted();
       resumeFileInputFound = true;
-      console.log("[AskJobs] Dayforce: résumé already imported (saved entries on the page) — not importing again");
+      console.log("[DsAutoapply] Dayforce: résumé already imported (saved entries on the page) — not importing again");
       return;
     }
     const input = document.querySelector("#jobPostingApplication_files_resume");
@@ -3532,7 +3533,7 @@
     const result = await attachResumeFile(input);
     if (!result?.attached) {
       showAiStatus("");
-      console.log("[AskJobs] Dayforce: couldn't attach the résumé for import — normal fill");
+      console.log("[DsAutoapply] Dayforce: couldn't attach the résumé for import — normal fill");
       return;
     }
     const imported = () =>
@@ -3549,7 +3550,7 @@
     resumeFileInputFound = true;
     showAiStatus("");
     const secs = ((Date.now() - started) / 1000).toFixed(1);
-    console.log(`[AskJobs] Dayforce: résumé ${done ? "imported" : "attached, but no import confirmation within 20s"} after ${secs}s — filling the rest`);
+    console.log(`[DsAutoapply] Dayforce: résumé ${done ? "imported" : "attached, but no import confirmation within 20s"} after ${secs}s — filling the rest`);
     recordResult("filled", "Resume/CV", done ? "Imported into Dayforce first — it filled its own education/job entries" : "Attached — Dayforce didn't confirm the import, please check");
   }
 
@@ -3619,12 +3620,11 @@
 
   // Shows the resume's pre-generated cover letter for a text-shaped
   // "Cover Letter" field — always review-before-insert, never auto-inserted.
-  // Unlike OG, there's no on-demand generation call: the optimization flow
+  // There's no on-demand generation call: the optimization flow
   // already generates one cover letter per resume version up front (see
   // ResumeVersion.coverLetter / ResumeVersionCard.tsx's "Cover letter"
   // button), fetched alongside the resume file in getResumeFileUrl() — this
-  // just formats and word-limit-trims it, reusing the same helpers OG used
-  // for its on-demand version.
+  // just formats and word-limit-trims it.
   async function generateAndSuggestCoverLetter(field, fieldLabel) {
     if (!pendingHandoff?.candidateId) {
       recordResult("skipped", fieldLabel, 'Only available when applying via "Apply with Autofill" from the Recruiter app');
@@ -3633,7 +3633,7 @@
 
     const wordLimit = detectWordLimit(field);
     await getResumeFileUrl(); // ensures resumeCoverLetter is populated
-    console.log("[AskJobs] cover letter available:", Boolean(resumeCoverLetter), "word limit detected:", wordLimit);
+    console.log("[DsAutoapply] cover letter available:", Boolean(resumeCoverLetter), "word limit detected:", wordLimit);
 
     if (!resumeCoverLetter) {
       recordResult("skipped", fieldLabel, "No cover letter available for this resume");
@@ -3689,7 +3689,7 @@
   function recordResult(status, label, detail) {
     if (window.self !== window.top) {
       localResultHistory.push({ status, label, detail });
-      window.top.postMessage({ source: "askjobs-extension", type: "remote-field-result", status, label, detail }, "*");
+      window.top.postMessage({ source: "dsautoapply-extension", type: "remote-field-result", status, label, detail }, "*");
       return;
     }
     recordResultLocal(status, label, detail);
@@ -3709,7 +3709,7 @@
     // groups, checkboxes) otherwise leave no trace at all, so a form that
     // "didn't fill" could not be told apart from one that filled and was
     // then reset by the page.
-    console.log("[AskJobs] result:", status, "|", label, "|", detail);
+    console.log("[DsAutoapply] result:", status, "|", label, "|", detail);
     // Cheap check (isConnected) on every result — self-heals the sidebar if
     // an SPA re-render wiped it since injectSidebar()'s own initial call
     // (see that function's comment). No-ops instantly when it's still there.
@@ -3809,7 +3809,7 @@
       const matched = allSkills.filter((s) => skillAppearsIn(s, jd));
       const rest = allSkills.filter((s) => !matched.includes(s));
       chosen = (matched.length >= MIN_JD_MATCHED_SKILLS ? matched : [...matched, ...rest]).slice(0, MAX_SKILLS_TO_FILL);
-      console.log("[AskJobs] skills:", matched.length, "of", allSkills.length, "appear in the job description; filling", chosen.length);
+      console.log("[DsAutoapply] skills:", matched.length, "of", allSkills.length, "appear in the job description; filling", chosen.length);
     }
     filteredSkillsCache = chosen;
     filteredSkillsSource = allSkills;
@@ -3829,7 +3829,7 @@
       resumeSkills = await refetchResumeSkills();
     }
     if (!resumeSkills || resumeSkills.length === 0) {
-      console.log("[AskJobs] skills: nothing to fill — resumeSkills is empty (no resume handoff/data for this session)");
+      console.log("[DsAutoapply] skills: nothing to fill — resumeSkills is empty (no resume handoff/data for this session)");
       return false;
     }
     const skills = await skillsForJob(resumeSkills);
@@ -4126,11 +4126,11 @@
       // re-imported, the page rebuilt the form, and the "empty" new input
       // was attached again — an endless loop.
       if (field.type === "file") {
-        console.log("[AskJobs] file input re-rendered by the page after it was attached — not attaching again:", fieldLabel);
+        console.log("[DsAutoapply] file input re-rendered by the page after it was attached — not attaching again:", fieldLabel);
         return;
       }
       attemptedSignatures.delete(signature);
-      console.log("[AskJobs] field was re-rendered empty by the page — filling again:", fieldLabel);
+      console.log("[DsAutoapply] field was re-rendered empty by the page — filling again:", fieldLabel);
     }
     attemptedFieldElements.set(signature, field);
 
@@ -4233,7 +4233,7 @@
       // separate upload and still gets the file.
       if (isResumeImportUpload(field, blockTitle)) {
         attemptedSignatures.add(signature);
-        console.log("[AskJobs] skipped the site's résumé-import upload (it would overwrite the form):", blockTitle || fieldLabel);
+        console.log("[DsAutoapply] skipped the site's résumé-import upload (it would overwrite the form):", blockTitle || fieldLabel);
         recordResult("skipped", "Import profile", "Skipped on purpose — the site would overwrite the filled form from the résumé");
         return;
       }
@@ -4270,7 +4270,7 @@
       // upload, and the replacement still means "the résumé box is here".
       const liveFileSignatures = new Set(deepQueryAll(document, 'input[type="file"]').map((input) => fieldSignature(input)));
       if (resumeAttachedSignatures.some((sig) => sig !== signature && liveFileSignatures.has(sig))) {
-        console.log("[AskJobs] résumé already attached on this page — not attaching it to a second upload:", fieldLabel);
+        console.log("[DsAutoapply] résumé already attached on this page — not attaching it to a second upload:", fieldLabel);
         recordResult("skipped", fieldLabel, "Résumé already attached above — not added a second time");
         return;
       }
@@ -4322,7 +4322,7 @@
       if (field.value) return;
       const password = profile?.accountPassword;
       if (!password) {
-        console.log("[AskJobs] password field found but no account password set for this candidate:", fieldLabel);
+        console.log("[DsAutoapply] password field found but no account password set for this candidate:", fieldLabel);
         return;
       }
       attemptedSignatures.add(signature);
@@ -4355,7 +4355,7 @@
       field.tagName === "SELECT" &&
       PLACEHOLDER_OPTION_TEXT.test(normalize(field.selectedOptions?.[0]?.textContent || ""));
     if (field.value && !isBareDialCodePrefix && !isUnansweredSelect) {
-      console.log("[AskJobs] generic field skipped (already has a value):", fieldLabel);
+      console.log("[DsAutoapply] generic field skipped (already has a value):", fieldLabel);
       return;
     }
 
@@ -4372,7 +4372,7 @@
       field.tabIndex === -1
     ) {
       attemptedSignatures.add(signature);
-      console.log("[AskJobs] hidden address mirror left to the page:", key, "->", fieldLabel);
+      console.log("[DsAutoapply] hidden address mirror left to the page:", key, "->", fieldLabel);
       return;
     }
     // The user's rule: a real question (a long label) is read and answered
@@ -4387,12 +4387,12 @@
       (field.tagName === "TEXTAREA" || (field.tagName === "INPUT" && !isComboboxField(field))) &&
       fieldLabel.length > 60
     ) {
-      console.log("[AskJobs] long question — sending it to the AI to answer in full (keyword rule", key, "skipped):", fieldLabel);
+      console.log("[DsAutoapply] long question — sending it to the AI to answer in full (keyword rule", key, "skipped):", fieldLabel);
       await maybeQueueFieldForClassification(field, signature, { answerOnly: true });
       return;
     }
     if (key && field.tagName === "SELECT") {
-      console.log("[AskJobs] native <select> classified as", key, "before ever reaching fillScreeningSelect:", fieldLabel);
+      console.log("[DsAutoapply] native <select> classified as", key, "before ever reaching fillScreeningSelect:", fieldLabel);
     }
     if (!key) {
       // A screening question (work auth, relocation, age, etc.) sometimes
@@ -4430,7 +4430,7 @@
                 clickMatchedOption(hit.o);
                 await new Promise((resolve) => setTimeout(resolve, 300));
                 attemptedSignatures.add(signature);
-                console.log("[AskJobs] referral source (type-to-search):", term, "->", choice, ":", fieldLabel);
+                console.log("[DsAutoapply] referral source (type-to-search):", term, "->", choice, ":", fieldLabel);
                 recordResult("filled", fieldLabel, choice);
                 return;
               }
@@ -4439,7 +4439,7 @@
             field.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
             field.blur();
           }
-          console.log("[AskJobs] referral source is a dropdown — leaving it to the dropdown scan:", fieldLabel);
+          console.log("[DsAutoapply] referral source is a dropdown — leaving it to the dropdown scan:", fieldLabel);
           return;
         }
         attemptedSignatures.add(signature);
@@ -4468,7 +4468,7 @@
         // input found here is a hidden companion, so any Workday page goes to
         // the dropdown scan (LinkedIn first, then careers) instead.
         if (field.getAttribute("data-uxi-widget-type") === "selectinput" || isWorkdayPage()) {
-          console.log("[AskJobs] referral source on Workday — not typing into it (it crashes the form); leaving it to the dropdown scan:", fieldLabel);
+          console.log("[DsAutoapply] referral source on Workday — not typing into it (it crashes the form); leaving it to the dropdown scan:", fieldLabel);
           return;
         }
         const filled = setNativeValue(field, "LinkedIn");
@@ -4501,7 +4501,7 @@
         const experienceKey = ["title", "company"].includes(rawExperienceKey) ? rawExperienceKey : null;
         if (experienceKey) {
           const stored = profile?.experience?.[0]?.[experienceKey];
-          console.log("[AskJobs] generic field recognized as experience field", experienceKey, "stored value:", stored, "->", fieldLabel);
+          console.log("[DsAutoapply] generic field recognized as experience field", experienceKey, "stored value:", stored, "->", fieldLabel);
           if (stored) {
             attemptedSignatures.add(signature);
             const filled = setNativeValue(field, stored);
@@ -4530,7 +4530,7 @@
         const educationKey = ["institution", "degree"].includes(rawEducationKey) ? rawEducationKey : null;
         if (educationKey) {
           const stored = profile?.education?.[0]?.[educationKey];
-          console.log("[AskJobs] generic field recognized as education field", educationKey, "stored value:", stored, "->", fieldLabel);
+          console.log("[DsAutoapply] generic field recognized as education field", educationKey, "stored value:", stored, "->", fieldLabel);
           if (stored) {
             attemptedSignatures.add(signature);
             const filled = await fillStructuredField(field, stored, fieldLabel, educationKey, profile?.education?.[0]?.field);
@@ -4538,7 +4538,7 @@
               recordResult("filled", fieldLabel, stored);
               return;
             }
-            console.log("[AskJobs] education field: no matching option for", stored, "— handing to AI:", fieldLabel);
+            console.log("[DsAutoapply] education field: no matching option for", stored, "— handing to AI:", fieldLabel);
           }
           await maybeQueueFieldForClassification(field, signature);
           return;
@@ -4582,7 +4582,7 @@
         recordResult(filled ? "filled" : "skipped", fieldLabel, filled ? today : `Couldn't confirm "${today}" was actually accepted — please check and fill directly`);
         return;
       }
-      console.log("[AskJobs] generic field not recognized:", fieldLabel);
+      console.log("[DsAutoapply] generic field not recognized:", fieldLabel);
       await maybeQueueFieldForClassification(field, signature);
       return;
     }
@@ -4595,7 +4595,7 @@
         fieldLabel,
         filled ? skillsPreview().join(", ") : "Couldn't fill — check the field manually"
       );
-      console.log("[AskJobs] generic field (skills)", filled ? "filled" : "fill failed", ":", fieldLabel);
+      console.log("[DsAutoapply] generic field (skills)", filled ? "filled" : "fill failed", ":", fieldLabel);
       return;
     }
 
@@ -4638,7 +4638,7 @@
         recordResult("skipped", fieldLabel, "No middle name on file — left empty");
         return;
       }
-      console.log("[AskJobs] generic field recognized as", key, "but no data for it, queueing for AI fallback:", fieldLabel);
+      console.log("[DsAutoapply] generic field recognized as", key, "but no data for it, queueing for AI fallback:", fieldLabel);
       await maybeQueueFieldForClassification(field, signature);
       return;
     }
@@ -4652,9 +4652,9 @@
         field.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
         attemptedSignatures.add(signature);
         recordResult("filled", fieldLabel, value);
-        console.log("[AskJobs] generic field filled:", key, "=", value, "->", fieldLabel);
+        console.log("[DsAutoapply] generic field filled:", key, "=", value, "->", fieldLabel);
       } else {
-        console.log("[AskJobs] generic field recognized as", key, "but no matching <option> for:", value, "->", fieldLabel);
+        console.log("[DsAutoapply] generic field recognized as", key, "but no matching <option> for:", value, "->", fieldLabel);
       }
       return;
     }
@@ -4670,7 +4670,7 @@
       attemptedSignatures.add(signature);
       if (await fillDateField(field, finalValue)) {
         recordResult("filled", fieldLabel, finalValue);
-        console.log("[AskJobs] generic field filled:", key, "=", finalValue, "->", fieldLabel); extensionFilledSignatures.add(signature);
+        console.log("[DsAutoapply] generic field filled:", key, "=", finalValue, "->", fieldLabel); extensionFilledSignatures.add(signature);
       } else {
         recordResult("skipped", fieldLabel, "Couldn't enter the date correctly — please set it manually");
       }
@@ -4762,7 +4762,7 @@
         dismissOpenCombobox(field);
         await new Promise((resolve) => setTimeout(resolve, 300));
         filled = await fillCustomCombobox(field, value, fieldLabel, searchPrefixFor(value));
-        if (filled) console.log("[AskJobs] combobox filled on the retry (closed the open list, typed the search):", fieldLabel, "->", value);
+        if (filled) console.log("[DsAutoapply] combobox filled on the retry (closed the open list, typed the search):", fieldLabel, "->", value);
       }
       attemptedSignatures.add(signature);
       recordResult(filled ? "filled" : "skipped", fieldLabel, filled ? value : "Couldn't find a matching option");
@@ -4814,11 +4814,11 @@
       if (shown) {
         attemptedSignatures.add(signature);
         extensionFilledSignatures.add(signature);
-        console.log("[AskJobs] generic field filled: phone (country picked in the widget) =", shown, "->", fieldLabel);
+        console.log("[DsAutoapply] generic field filled: phone (country picked in the widget) =", shown, "->", fieldLabel);
         recordResult("filled", fieldLabel, shown);
         return;
       }
-      console.log("[AskJobs] phone widget fill didn't confirm — falling back to the usual phone fill:", fieldLabel);
+      console.log("[DsAutoapply] phone widget fill didn't confirm — falling back to the usual phone fill:", fieldLabel);
     }
     const hasCodePicker = key === "phone" && !!findNearbyCountrySelector(field);
     const finalValue =
@@ -4839,10 +4839,10 @@
     }
     attemptedSignatures.add(signature);
     if (filled) {
-      console.log("[AskJobs] generic field filled:", key, "=", finalValue, "->", fieldLabel); extensionFilledSignatures.add(signature);
+      console.log("[DsAutoapply] generic field filled:", key, "=", finalValue, "->", fieldLabel); extensionFilledSignatures.add(signature);
       recordResult("filled", fieldLabel, finalValue);
     } else {
-      console.log("[AskJobs] generic field fill didn't stick (even after retry):", key, "=", finalValue, "->", fieldLabel);
+      console.log("[DsAutoapply] generic field fill didn't stick (even after retry):", key, "=", finalValue, "->", fieldLabel);
       recordResult("skipped", fieldLabel, `Couldn't confirm "${finalValue}" was actually accepted — please check and fill directly`);
     }
     if (key === "phone") await fillNearbyCountrySelector(field);
@@ -4866,7 +4866,7 @@
     skippedCount = 0;
     suggestRows.clear();
     renderSuggestList();
-    const resultsContainer = sidebarShadow?.querySelector("#askjobs-ai-results");
+    const resultsContainer = sidebarShadow?.querySelector("#dsautoapply-ai-results");
     if (resultsContainer) resultsContainer.innerHTML = "";
     renderFieldResults();
     updateSidebarCounter();
@@ -4886,7 +4886,7 @@
     // local fieldResults array that recordResult never populates there in
     // the first place (it always relays too).
     if (window.self !== window.top) {
-      window.top.postMessage({ source: "askjobs-extension", type: "remote-reset-results" }, "*");
+      window.top.postMessage({ source: "dsautoapply-extension", type: "remote-reset-results" }, "*");
       return;
     }
     resetDisplayLocal();
@@ -4908,7 +4908,7 @@
     if (fields.length === 0) return;
     const anyPreviouslySeen = fields.some((f) => seenFields.has(f));
     if (!anyPreviouslySeen && attemptedSignatures.size > 0) {
-      console.log("[AskJobs] all", fields.length, "field(s) are unseen DOM nodes — new application context detected, resetting fill state");
+      console.log("[DsAutoapply] all", fields.length, "field(s) are unseen DOM nodes — new application context detected, resetting fill state");
       resetFillState();
     }
   }
@@ -4960,7 +4960,7 @@
       for (const el of deepQueryAll(document, "input, select, textarea, button, [role='combobox']")) {
         if (ADDRESS_REFILL_KEYS.includes(classify(el)) && attemptedSignatures.delete(fieldSignature(el))) cleared++;
       }
-      console.log("[AskJobs] address section rebuilt after the country change — refilling", cleared, "address field(s)");
+      console.log("[DsAutoapply] address section rebuilt after the country change — refilling", cleared, "address field(s)");
       scanAndFill(document);
     }, 1500);
   }
@@ -4977,7 +4977,7 @@
       const signature = fieldSignature(field);
       if (!field.value && extensionFilledSignatures.has(signature) && attemptedSignatures.delete(signature)) cleared++;
     }
-    if (cleared) console.log("[AskJobs] Fill clicked —", cleared, "field(s) the extension filled earlier are now empty; filling them again");
+    if (cleared) console.log("[DsAutoapply] Fill clicked —", cleared, "field(s) the extension filled earlier are now empty; filling them again");
     // An explicit Fill click lifts a previous Stop/Pause.
     if (fillControl.stopped || fillControl.paused) setFillControl({ stopped: false, paused: false }, { relay: false });
     return scanAndFill(root);
@@ -5044,7 +5044,7 @@
       scheduleWipedFieldRecheck();
     } catch (error) {
       if (error !== FILL_STOPPED) throw error;
-      console.log("[AskJobs] fill stopped by the user");
+      console.log("[DsAutoapply] fill stopped by the user");
       rerunQueued = false;
     } finally {
       fillInProgress = false;
@@ -5086,7 +5086,7 @@
         }
       }
       if (cleared) {
-        console.log("[AskJobs]", cleared, "field(s) the extension filled were emptied by the page — filling them again");
+        console.log("[DsAutoapply]", cleared, "field(s) the extension filled were emptied by the page — filling them again");
         scanAndFill(document);
       }
       if (last) wipedRecheckArmed = false;
@@ -5236,8 +5236,8 @@
     // Computed straight from the profile, not a stored preference — the
     // question is really "is the candidate's age >= 18", and we already
     // have the one piece of data that answers it directly. Confirmed real
-    // bug: this read profile.dateOfBirth (the old AskJobs platform's field
-    // name), but Candidate.model.js stores it as `dob` — valueForKey's own
+    // bug: this read profile.dateOfBirth (a field
+    // name our model doesn't have), but Candidate.model.js stores it as `dob` — valueForKey's own
     // "dateOfBirth" case already reads profile.dob correctly — so this
     // returned null for every candidate, even one with a DOB set, and every
     // "Are you 18 years of age or older?" came back "Recognized, but no
@@ -5353,7 +5353,7 @@
     if (fieldLabel.length > MAX_QUESTION_LABEL_LENGTH) return false;
     const questionText = normalize(fieldLabel);
     console.log(
-      "[AskJobs] fillScreeningSelect checking native <select>:",
+      "[DsAutoapply] fillScreeningSelect checking native <select>:",
       fieldLabel,
       "-> normalized:",
       questionText,
@@ -5365,7 +5365,7 @@
 
     if (isGenderIdentityQuestion(questionText)) {
       const optionTexts = Array.from(field.options).map((o) => o.textContent.trim()).filter(Boolean);
-      console.log("[AskJobs] gender select — stored profile.gender:", profile?.gender, "options:", optionTexts);
+      console.log("[DsAutoapply] gender select — stored profile.gender:", profile?.gender, "options:", optionTexts);
       const suggestion = await resolveOptionMatch(fieldLabel, profile?.gender, optionTexts, bestGenderOptionText(optionTexts));
       if (suggestion) {
         renderStoredValueSuggestion(fieldLabel, suggestion, () => {
@@ -5385,7 +5385,7 @@
 
     if (isDisabilityQuestion(questionText)) {
       const optionTexts = Array.from(field.options).map((o) => o.textContent.trim()).filter(Boolean);
-      console.log("[AskJobs] disability select — stored eeoProfile.disability:", eeoProfile?.disability, "options:", optionTexts);
+      console.log("[DsAutoapply] disability select — stored eeoProfile.disability:", eeoProfile?.disability, "options:", optionTexts);
       const suggestion = await resolveOptionMatch(
         fieldLabel,
         eeoDisabilityText(),
@@ -5416,7 +5416,7 @@
     if (isVeteranQuestion(questionText) && !isSensitiveSelfIdQuestion(questionText)) {
       const optionTexts = Array.from(field.options).map((o) => o.textContent.trim()).filter(Boolean);
       const suggestion = bestVeteranOptionText(optionTexts);
-      console.log("[AskJobs] veteran select — saved:", eeoVeteranStatusText(), "options:", optionTexts, "-> pick:", suggestion);
+      console.log("[DsAutoapply] veteran select — saved:", eeoVeteranStatusText(), "options:", optionTexts, "-> pick:", suggestion);
       if (suggestion) {
         // Filled directly — same standing rule as the dropdown version.
         const option = Array.from(field.options).find((o) => o.textContent.trim() === suggestion);
@@ -5639,9 +5639,7 @@
     { key: "institution", patterns: ["school", "university", "institution", "college"] },
     { key: "degree", patterns: ["degree"] },
     { key: "field", patterns: ["field of study", "major", "specialization", "discipline"] },
-    // Ported from OG with a stale assumption baked into its comment ("we
-    // don't store when someone STARTED at an institution") — not true for
-    // our Candidate model, whose education entries have startDate/endDate
+    // Education entries in our Candidate model have startDate/endDate,
     // same as experience (confirmed real: RTX/Phenom's Education section
     // has its own plain "From"/"To" fields, reported "not recognized" with
     // no matcher for either). Same patterns as EXPERIENCE_FIELD_MATCHERS.
@@ -5903,11 +5901,11 @@
     const tooLargeRelative = totalPageFields > 0 && fieldCount > totalPageFields * 0.6;
     if (tooLargeAbsolute || tooLargeRelative) {
       console.log(
-        `[AskJobs] findSectionContainer("${sectionKey}"): rejected a match via ${matchedVia} ("${matchedText}") — ${fieldCount}/${totalPageFields} fields is implausibly large for a single section, likely matched unrelated page content`
+        `[DsAutoapply] findSectionContainer("${sectionKey}"): rejected a match via ${matchedVia} ("${matchedText}") — ${fieldCount}/${totalPageFields} fields is implausibly large for a single section, likely matched unrelated page content`
       );
       return false;
     }
-    console.log(`[AskJobs] findSectionContainer("${sectionKey}"): matched via ${matchedVia} ("${matchedText}"), ${fieldCount} field(s)`);
+    console.log(`[DsAutoapply] findSectionContainer("${sectionKey}"): matched via ${matchedVia} ("${matchedText}"), ${fieldCount} field(s)`);
     return true;
   }
 
@@ -6618,7 +6616,7 @@
       },
     });
     if (!response?.ok) {
-      console.warn("[AskJobs] match-dropdown-options failed:", response);
+      console.warn("[DsAutoapply] match-dropdown-options failed:", response);
       return null;
     }
     return response.data?.matches?.[0] || null;
@@ -6783,7 +6781,7 @@
       // ARIA listbox), this tells us so from real evidence next time,
       // instead of guessing which alternate role/selector to widen to.
       console.log(
-        "[AskJobs] dropdown: zero options rendered while searching for",
+        "[DsAutoapply] dropdown: zero options rendered while searching for",
         desiredText,
         "— menuitem count:",
         deepQueryAll(scopeEl, '[role="menuitem"]').length,
@@ -6826,7 +6824,7 @@
     }
 
     const optionTexts = matchable.map((o) => optionText(o));
-    console.log("[AskJobs] dropdown: no heuristic match among", options.length, "option(s) for", desiredText, "— asking AI with:", optionTexts);
+    console.log("[DsAutoapply] dropdown: no heuristic match among", options.length, "option(s) for", desiredText, "— asking AI with:", optionTexts);
     const aiPick = await aiPickBestOption(fieldLabel, desiredText, optionTexts);
     if (!aiPick) return null;
 
@@ -6956,11 +6954,11 @@
     await new Promise((resolve) => setTimeout(resolve, 150));
     if (button.getAttribute("aria-expanded") === "true") dismissOpenCombobox(button);
     console.log(
-      "[AskJobs] gathered", texts.length, "real option(s) for combobox:",
+      "[DsAutoapply] gathered", texts.length, "real option(s) for combobox:",
       labelForField(button) || button.getAttribute("aria-label") || button.id
     );
     if (texts.length === 0) {
-      console.log("[AskJobs] combobox rendered zero role=\"option\"/role=\"menuitem\" elements on open — this widget may use a different markup shape our scanner doesn't recognize yet");
+      console.log("[DsAutoapply] combobox rendered zero role=\"option\"/role=\"menuitem\" elements on open — this widget may use a different markup shape our scanner doesn't recognize yet");
     }
     return texts;
   }
@@ -7014,7 +7012,7 @@
       option = (zip && matches.find((o) => containsWholeWords(normalize(optionText(o)), zip))) || matches[0] || null;
     }
     if (!option) {
-      console.log("[AskJobs] address lookup: no suggestion is", value, city ? `in ${city}` : "", "-> ", fieldLabel, "| suggestions seen:", seen.slice(0, 8));
+      console.log("[DsAutoapply] address lookup: no suggestion is", value, city ? `in ${city}` : "", "-> ", fieldLabel, "| suggestions seen:", seen.slice(0, 8));
       typeStringInto(input, "");
       dismissOpenCombobox(input);
       return null;
@@ -7022,7 +7020,7 @@
     const text = optionText(option).trim();
     clickMatchedOption(option);
     await new Promise((resolve) => setTimeout(resolve, 300));
-    console.log("[AskJobs] address lookup picked:", text, "->", fieldLabel);
+    console.log("[DsAutoapply] address lookup picked:", text, "->", fieldLabel);
     return text;
   }
 
@@ -7061,7 +7059,7 @@
       }
     }
     if (!option) {
-      console.log("[AskJobs] direct pick: no showing option exactly", wantedText);
+      console.log("[DsAutoapply] direct pick: no showing option exactly", wantedText);
       dismissOpenCombobox(button);
       return false;
     }
@@ -7069,7 +7067,7 @@
     clickMatchedOption(option);
     await new Promise((resolve) => setTimeout(resolve, 400));
     const shown = normalize(comboboxDisplayText(button));
-    console.log("[AskJobs] direct pick: clicked", optionText(option), "— box now shows", JSON.stringify(shown));
+    console.log("[DsAutoapply] direct pick: clicked", optionText(option), "— box now shows", JSON.stringify(shown));
     return shown === want || containsWholeWords(shown, want);
   }
   function fillCustomCombobox(...args) {
@@ -7093,7 +7091,7 @@
     // check. Logged rather than guessed at, so the next real run confirms
     // or rules this out before any fix is built around it.
     if (!button.isConnected) {
-      console.warn("[AskJobs] combobox trigger is DETACHED from the document (the page likely re-rendered this field since it was first found) — clicking/typing into it can't do anything:", fieldLabel);
+      console.warn("[DsAutoapply] combobox trigger is DETACHED from the document (the page likely re-rendered this field since it was first found) — clicking/typing into it can't do anything:", fieldLabel);
     }
     // Only options VISIBLE before opening count as "already there" (stale
     // selected chips). Confirmed real (Paylocity's react-widgets dropdowns —
@@ -7166,12 +7164,12 @@
     }
 
     if (!match) {
-      console.log("[AskJobs] combobox: no matching option found (checked existing + AI fallback) for target:", desiredText, "->", fieldLabel);
+      console.log("[DsAutoapply] combobox: no matching option found (checked existing + AI fallback) for target:", desiredText, "->", fieldLabel);
       closeComboboxPopup();
       return false;
     }
 
-    console.log("[AskJobs] combobox picking option:", optionText(match), "for target:", desiredText, "->", fieldLabel);
+    console.log("[DsAutoapply] combobox picking option:", optionText(match), "for target:", desiredText, "->", fieldLabel);
     clickMatchedOption(match);
     // Confirmed real (Wellfound's react-select "Years of experience"):
     // belt-and-suspenders on top of clickMatchedOption's own mousedown fix
@@ -7196,7 +7194,7 @@
           await new Promise((resolve) => setTimeout(resolve, 15));
         }
         onOurOption = button.getAttribute("aria-activedescendant") === match.id;
-        if (!onOurOption) console.warn("[AskJobs] couldn't move the highlight onto", optionText(match), "— not pressing Enter:", fieldLabel);
+        if (!onOurOption) console.warn("[DsAutoapply] couldn't move the highlight onto", optionText(match), "— not pressing Enter:", fieldLabel);
       }
       if (onOurOption) dispatchEnterKey(button);
     }
@@ -7231,7 +7229,7 @@
       resultingText = comboboxDisplayText(button);
     }
     if (!stuck(resultingText)) {
-      console.warn("[AskJobs] combobox fill didn't stick — still shows a placeholder after clicking:", optionText(match), "->", fieldLabel);
+      console.warn("[DsAutoapply] combobox fill didn't stick — still shows a placeholder after clicking:", optionText(match), "->", fieldLabel);
       return false;
     }
     return true;
@@ -7294,7 +7292,7 @@
           if (shows(input)) return true;
           dismissOpenCombobox(input);
         }
-        console.warn("[AskJobs] Oracle experience: couldn't set", label, "— tried", texts);
+        console.warn("[DsAutoapply] Oracle experience: couldn't set", label, "— tried", texts);
         return false;
       };
       if (month) await pick(month, [MONTHS[m], MONTHS[m].slice(0, 3), String(m + 1).padStart(2, "0"), String(m + 1)], `${prefix} month`);
@@ -7308,7 +7306,7 @@
       if (!company && !title) continue;
       const shown = tileText();
       if (shown.some((t) => (title && t.includes(normalize(title)) && (!company || t.includes(normalize(company)))) || (company && t.includes(normalize(company)) && !title))) {
-        console.log("[AskJobs] Oracle experience: already listed —", title, "@", company);
+        console.log("[DsAutoapply] Oracle experience: already listed —", title, "@", company);
         continue;
       }
       const addButton = block.querySelector("button.apply-flow-profile-item-tile__new-tile");
@@ -7353,7 +7351,7 @@
         closed = !block.querySelector(".profile-item-content");
       }
       if (!closed) {
-        console.warn("[AskJobs] Oracle experience: the site didn't accept the entry —", title, "@", company);
+        console.warn("[DsAutoapply] Oracle experience: the site didn't accept the entry —", title, "@", company);
         recordResult("skipped", "Experience", `"${title} at ${company}" needs a field fixed in the open form, then click its Add Experience button`);
         return;
       }
@@ -7444,7 +7442,7 @@
       const chipsBefore = new Set(deepQueryAll(null, MULTISELECT_CHIP_SELECTOR));
       const typedPrefix = searchPrefixFor(text);
       typeStringInto(searchInput, typedPrefix);
-      console.log("[AskJobs] multiselect: typed", JSON.stringify(typedPrefix), "into search box for", fieldLabel, "— input.value is now", JSON.stringify(searchInput.value));
+      console.log("[DsAutoapply] multiselect: typed", JSON.stringify(typedPrefix), "into search box for", fieldLabel, "— input.value is now", JSON.stringify(searchInput.value));
 
       // Some of these widgets (confirmed: Workday's Skills field, per its
       // real HTML) only run their search once Enter is pressed — plain
@@ -7458,7 +7456,7 @@
       const alreadyOpen = deepQueryAll(null, '[role="option"]')
         .filter((o) => !existingOptions.has(o))
         .some(isRealOptionCandidate);
-      console.log("[AskJobs] multiselect:", fieldLabel, "— alreadyOpen after 350ms:", alreadyOpen, "; dispatching Enter:", !alreadyOpen);
+      console.log("[DsAutoapply] multiselect:", fieldLabel, "— alreadyOpen after 350ms:", alreadyOpen, "; dispatching Enter:", !alreadyOpen);
       if (!alreadyOpen) dispatchEnterKey(searchInput);
 
       let match = await waitForBestMatchingOption(null, text, fieldLabel, existingOptions);
@@ -7468,7 +7466,7 @@
       // one more, longer look before giving up — and above all before
       // settling for "Other" while the real school is still loading.
       if (!match) {
-        console.log("[AskJobs] multiselect: no results yet for", text, "— waiting longer for the search to load");
+        console.log("[DsAutoapply] multiselect: no results yet for", text, "— waiting longer for the search to load");
         await new Promise((resolve) => setTimeout(resolve, 2500));
         match = await waitForBestMatchingOption(null, text, fieldLabel, existingOptions);
       }
@@ -7485,7 +7483,7 @@
           descriptor.set.call(searchInput, "");
           searchInput.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
           typeStringInto(searchInput, keyWord);
-          console.log("[AskJobs] multiselect: nothing for", JSON.stringify(typedPrefix), "— searching", JSON.stringify(keyWord), "for", fieldLabel);
+          console.log("[DsAutoapply] multiselect: nothing for", JSON.stringify(typedPrefix), "— searching", JSON.stringify(keyWord), "for", fieldLabel);
           await new Promise((resolve) => setTimeout(resolve, 350));
           const opened = deepQueryAll(null, '[role="option"]')
             .filter((o) => !existingOptions.has(o))
@@ -7497,7 +7495,7 @@
 
       if (!match && fallbackToOther) {
         match = await trySelectOtherOption(searchInput, existingOptions);
-        if (match) console.log("[AskJobs] multiselect falling back to 'Other' option for:", text);
+        if (match) console.log("[DsAutoapply] multiselect falling back to 'Other' option for:", text);
       }
 
       if (match) {
@@ -7513,15 +7511,15 @@
           match.querySelector('input[type="checkbox"]:checked') ||
           deepQueryAll(null, MULTISELECT_CHIP_SELECTOR).some((c) => !chipsBefore.has(c) && normalize(c.textContent) === label);
         if (addedAlready()) {
-          console.log("[AskJobs] multiselect: Enter already added", text, "->", optionText(match), "— not clicking (it would remove it)");
+          console.log("[DsAutoapply] multiselect: Enter already added", text, "->", optionText(match), "— not clicking (it would remove it)");
         } else {
           clickMatchedOption(match);
-          console.log("[AskJobs] multiselect matched:", text, "->", optionText(match));
+          console.log("[DsAutoapply] multiselect matched:", text, "->", optionText(match));
         }
         filledAny = true;
         await new Promise((resolve) => setTimeout(resolve, 200));
       } else {
-        console.log("[AskJobs] multiselect no match found for:", text);
+        console.log("[DsAutoapply] multiselect no match found for:", text);
         closeAnyOpenPopup();
       }
 
@@ -7644,7 +7642,7 @@
 
       const key = classifyStructured(button, matchers);
       if (!key) {
-        console.log("[AskJobs] combobox not recognized:", fieldLabel);
+        console.log("[DsAutoapply] combobox not recognized:", fieldLabel);
         recordResult("skipped", fieldLabel, "Not recognized as a known field");
         continue;
       }
@@ -7655,13 +7653,13 @@
       // widget shape, so nothing legitimate is ever lost by refusing to
       // search a dropdown's options for a raw timestamp.
       if (key === "startDate" || key === "endDate") {
-        console.log("[AskJobs] combobox recognized as", key, "but a date can't be filled via option search — skipping:", fieldLabel);
+        console.log("[DsAutoapply] combobox recognized as", key, "but a date can't be filled via option search — skipping:", fieldLabel);
         continue;
       }
 
       const value = entryData[key];
       if (value === undefined || value === null || value === "") {
-        console.log("[AskJobs] combobox recognized as", key, "but no data for it:", fieldLabel);
+        console.log("[DsAutoapply] combobox recognized as", key, "but no data for it:", fieldLabel);
         recordResult("skipped", fieldLabel, `Recognized as "${key}" but no data on file`);
         continue;
       }
@@ -7669,7 +7667,7 @@
       attemptedSignatures.add(signature);
       const filled = await fillCustomCombobox(button, String(value), fieldLabel);
       recordResult(filled ? "filled" : "skipped", fieldLabel, filled ? String(value) : `Couldn't find a matching option for "${value}"`);
-      console.log("[AskJobs] combobox", filled ? "filled" : "fill failed", ":", key, "=", value, "->", fieldLabel);
+      console.log("[DsAutoapply] combobox", filled ? "filled" : "fill failed", ":", key, "=", value, "->", fieldLabel);
     }
   }
 
@@ -7764,7 +7762,7 @@
     // already validated against, so using it here too is what actually
     // keeps discovery and filling consistent.
     const fields = deepQueryAll(container, "input, select, textarea");
-    console.log("[AskJobs] structured section: scanning", fields.length, "field(s) with entry data", entryData);
+    console.log("[DsAutoapply] structured section: scanning", fields.length, "field(s) with entry data", entryData);
 
     for (const field of fields) {
       await fillCheckpoint();
@@ -7827,12 +7825,12 @@
       if (extraTarget) {
         attemptedSignatures.add(signature);
         const picked = await fillExperienceDropdown(field, fieldLabel, extraTarget);
-        console.log("[AskJobs] job-entry dropdown:", fieldLabel, "-> target", extraTarget.value, "-> picked", picked);
+        console.log("[DsAutoapply] job-entry dropdown:", fieldLabel, "-> target", extraTarget.value, "-> picked", picked);
         recordResult(picked ? "filled" : "skipped", fieldLabel, picked ? `${picked}${extraTarget.ai ? " (picked from the options for this job)" : " (from this job's location)"}` : `Couldn't find an option for "${extraTarget.value}" — please choose directly`);
         continue;
       }
       if (!key) {
-        console.log("[AskJobs] structured field not recognized:", fieldLabel);
+        console.log("[DsAutoapply] structured field not recognized:", fieldLabel);
         recordResult("skipped", fieldLabel, "Not recognized as a known field");
         continue;
       }
@@ -7846,7 +7844,7 @@
       // position is a real, known answer worth filling in, not a guess).
       const value = key === "isCurrentJob" ? (entryData.current ? "Yes" : "No") : entryData[key];
       if (value === undefined || value === null || value === "") {
-        console.log("[AskJobs] structured field recognized as", key, "but no data for it:", fieldLabel);
+        console.log("[DsAutoapply] structured field recognized as", key, "but no data for it:", fieldLabel);
         recordResult("skipped", fieldLabel, `Recognized as "${key}" but no data on file`);
         // Confirmed real bug (Workday): a job entry's own empty Location
         // field, left unmarked here, was still untouched by the time the
@@ -7872,14 +7870,14 @@
       if (await fillStructuredField(field, value, fieldLabel, key, entryData?.field)) {
         const filledShown = (key === "startDate" || key === "endDate") && isDateShapedField(field) ? field.value || String(value) : String(value);
         recordResult("filled", fieldLabel, filledShown);
-        console.log("[AskJobs] structured field filled:", key, "=", value, "->", fieldLabel);
+        console.log("[DsAutoapply] structured field filled:", key, "=", value, "->", fieldLabel);
       } else {
         // A date shows as the box's own format ("01/2021"), not the saved
         // "2021-01-01T00:00:00.000Z" — that read as if the raw value had
         // been typed in.
         const shownValue = (key === "startDate" || key === "endDate") && isDateShapedField(field) ? formatDateForField(field, value) || value : value;
         recordResult("skipped", fieldLabel, `Couldn't fill with "${shownValue}" — please enter it directly`);
-        console.log("[AskJobs] structured field fill failed:", key, "=", value, "->", fieldLabel);
+        console.log("[DsAutoapply] structured field fill failed:", key, "=", value, "->", fieldLabel);
       }
     }
 
@@ -7899,7 +7897,7 @@
       /\badd\b/i.test((el.textContent || "").trim())
     );
     if (!addButton) {
-      console.log("[AskJobs] revealFirstEntryIfNeeded: no 'Add' button found inside the matched section container — it may live outside it", container);
+      console.log("[DsAutoapply] revealFirstEntryIfNeeded: no 'Add' button found inside the matched section container — it may live outside it", container);
       return;
     }
 
@@ -7920,7 +7918,7 @@
       }
     }
     if (!revealed) {
-      console.log("[AskJobs] revealFirstEntryIfNeeded: clicked 'Add' but no fields appeared within 2s", container);
+      console.log("[DsAutoapply] revealFirstEntryIfNeeded: clicked 'Add' but no fields appeared within 2s", container);
     }
   }
 
@@ -8088,7 +8086,7 @@
         (el) => /\badd\b/i.test((el.textContent || "").trim()) && isVisible(el)
       );
       if (!addButton) {
-        console.log(`[AskJobs] ${sectionLabel}: no 'Add' button found for entry ${entryContainers.length + 1} of ${entries.length} — stopping`);
+        console.log(`[DsAutoapply] ${sectionLabel}: no 'Add' button found for entry ${entryContainers.length + 1} of ${entries.length} — stopping`);
         break;
       }
       const countBeforeClick = entryContainers.length;
@@ -8096,7 +8094,7 @@
       await new Promise((resolve) => setTimeout(resolve, 400));
       entryContainers = getRepeatedEntryContainers(container);
       if (entryContainers.length === countBeforeClick) {
-        console.log(`[AskJobs] ${sectionLabel}: clicking 'Add' didn't reveal a new entry (still ${entryContainers.length}) — stopping`);
+        console.log(`[DsAutoapply] ${sectionLabel}: clicking 'Add' didn't reveal a new entry (still ${entryContainers.length}) — stopping`);
         break;
       }
     }
@@ -8109,21 +8107,21 @@
   }
 
   async function fillEducationAndExperience() {
-    console.log("[AskJobs] education entries:", profile?.education?.length || 0, "experience entries:", profile?.experience?.length || 0);
+    console.log("[DsAutoapply] education entries:", profile?.education?.length || 0, "experience entries:", profile?.experience?.length || 0);
 
     if (profile?.education?.length && dayforceSectionHasSavedCards("education")) {
-      console.log("[AskJobs] Dayforce: education entries already saved by the résumé import — not adding more");
+      console.log("[DsAutoapply] Dayforce: education entries already saved by the résumé import — not adding more");
     } else if (profile?.education?.length) {
       const container = findSectionContainer("education");
-      console.log("[AskJobs] education section container found?", !!container, container);
+      console.log("[DsAutoapply] education section container found?", !!container, container);
       await revealFirstEntryIfNeeded(container);
       await fillRepeatedEntries(container, EDUCATION_FIELD_MATCHERS, profile.education, "education");
     }
     if (profile?.experience?.length && dayforceSectionHasSavedCards("experience")) {
-      console.log("[AskJobs] Dayforce: job entries already saved by the résumé import — not adding more");
+      console.log("[DsAutoapply] Dayforce: job entries already saved by the résumé import — not adding more");
     } else if (profile?.experience?.length) {
       const container = findSectionContainer("experience");
-      console.log("[AskJobs] experience section container found?", !!container, container);
+      console.log("[DsAutoapply] experience section container found?", !!container, container);
       await revealFirstEntryIfNeeded(container);
       await fillRepeatedEntries(container, EXPERIENCE_FIELD_MATCHERS, profile.experience, "experience");
     }
@@ -8132,7 +8130,7 @@
   async function fillCertifications() {
     if (!profile?.certifications?.length) return;
     const container = findSectionContainer("certifications");
-    console.log("[AskJobs] certifications section container found?", !!container, container);
+    console.log("[DsAutoapply] certifications section container found?", !!container, container);
     await revealFirstEntryIfNeeded(container);
     await fillRepeatedEntries(container, CERTIFICATION_FIELD_MATCHERS, profile.certifications, "certifications");
   }
@@ -8140,7 +8138,7 @@
   async function fillLanguages() {
     if (!profile?.languages?.length) return;
     const container = findSectionContainer("languages");
-    console.log("[AskJobs] languages section container found?", !!container, container);
+    console.log("[DsAutoapply] languages section container found?", !!container, container);
     await revealFirstEntryIfNeeded(container);
     const entries = profile.languages.map((l) => ({
       language: l.language,
@@ -8151,11 +8149,11 @@
 
   async function fillWebsites() {
     // Populated by adaptCandidateProfile() from linkedinUrl/githubUrl/
-    // portfolioUrl — our flat Candidate schema, unlike OG's personalInfo.websites array.
+    // portfolioUrl — our flat Candidate schema has no websites array.
     const websites = profile?.websites || [];
     if (!websites.length) return;
     const container = findSectionContainer("websites");
-    console.log("[AskJobs] websites section container found?", !!container, container);
+    console.log("[DsAutoapply] websites section container found?", !!container, container);
     await revealFirstEntryIfNeeded(container);
     const entries = websites.map((url) => ({ url }));
     await fillRepeatedEntries(container, WEBSITE_FIELD_MATCHERS, entries, "websites");
@@ -8325,7 +8323,7 @@
         document.body.click();
       }
       const ok = Boolean(host.getAttribute("value") || host.value);
-      console.log("[AskJobs] ADP currency ->", code, option ? (ok ? "(picked)" : "(clicked, didn't stick)") : "(no matching option)");
+      console.log("[DsAutoapply] ADP currency ->", code, option ? (ok ? "(picked)" : "(clicked, didn't stick)") : "(no matching option)");
       recordResult(ok ? "filled" : "skipped", label, ok ? (option.getAttribute("aria-label") || option.textContent).trim() : `Couldn't pick ${code} — please choose it directly`);
     }
   }
@@ -8364,7 +8362,7 @@
         document.body.click();
       }
       const ok = Boolean(host.getAttribute("value") || host.value);
-      console.log("[AskJobs] ADP dropdown", label, "->", stored, option ? (ok ? "(picked)" : "(clicked, didn't stick)") : "(no matching option)");
+      console.log("[DsAutoapply] ADP dropdown", label, "->", stored, option ? (ok ? "(picked)" : "(clicked, didn't stick)") : "(no matching option)");
       recordResult(ok ? "filled" : "skipped", label, ok ? (option.textContent || stored).trim() : `Couldn't pick "${stored}" — please choose it directly`);
     }
   }
@@ -8388,7 +8386,7 @@
         for (const picker of all.filter((p) => container.contains(p))) {
           const entry = entryForPicker(picker, sectionKey, entries);
           if (!entry) {
-            if (!picker.value) console.log("[AskJobs] SAP date picker: no saved", sectionKey, "entry matches this block's name — left alone");
+            if (!picker.value) console.log("[DsAutoapply] SAP date picker: no saved", sectionKey, "entry matches this block's name — left alone");
             continue;
           }
           const i = entries.indexOf(entry);
@@ -8408,7 +8406,7 @@
           picker.dispatchEvent(new CustomEvent("input", { bubbles: true, composed: true, detail: { value } }));
           await new Promise((resolve) => setTimeout(resolve, 200));
           const ok = picker.value === value;
-          console.log("[AskJobs] SAP date picker", sectionKey, i + 1, key, "->", value, ok ? "(set)" : "(didn't stick)");
+          console.log("[DsAutoapply] SAP date picker", sectionKey, i + 1, key, "->", value, ok ? "(set)" : "(didn't stick)");
           recordResult(ok ? "filled" : "skipped", picker.getAttribute("accessible-name") || key, ok ? value : `Couldn't set "${value}" — please pick the date directly`);
         }
       }
@@ -8644,7 +8642,7 @@
       root,
       'button[aria-haspopup="listbox"], [role="combobox"], button.fab-SelectToggle[aria-haspopup], input[id^="react-select-"][id$="-input"]',
     );
-    console.log("[AskJobs] generic comboboxes: found", buttons.length, "button(s) on this page");
+    console.log("[DsAutoapply] generic comboboxes: found", buttons.length, "button(s) on this page");
 
     let sawDetached = false;
     for (const button of buttons) {
@@ -8671,17 +8669,17 @@
       // question). Bail out before any of that testing happens, not just
       // before queueing for AI — a real question is never this long.
       if (fieldLabel.length > MAX_QUESTION_LABEL_LENGTH) {
-        console.log("[AskJobs] generic combobox skipped — label suspiciously long (", fieldLabel.length, "chars), likely an over-broad container match, not a real question");
+        console.log("[DsAutoapply] generic combobox skipped — label suspiciously long (", fieldLabel.length, "chars), likely an over-broad container match, not a real question");
         continue;
       }
 
       if (button.disabled) {
-        console.log("[AskJobs] generic combobox skipped (disabled):", fieldLabel);
+        console.log("[DsAutoapply] generic combobox skipped (disabled):", fieldLabel);
         continue;
       }
       const signature = fieldSignature(button);
       if (attemptedSignatures.has(signature)) {
-        console.log("[AskJobs] generic combobox skipped (already attempted):", fieldLabel);
+        console.log("[DsAutoapply] generic combobox skipped (already attempted):", fieldLabel);
         continue;
       }
 
@@ -8698,11 +8696,11 @@
         const wrongCountry =
           profileCountry && classify(button) === "addressCountry" && !countryTextMatches(currentText, profileCountry);
         if (!wrongCountry) {
-          console.log("[AskJobs] generic combobox skipped (already answered):", fieldLabel, "->", currentText);
+          console.log("[DsAutoapply] generic combobox skipped (already answered):", fieldLabel, "->", currentText);
           continue; // already answered
         }
         attemptedSignatures.add(signature);
-        console.warn("[AskJobs] country shows", currentText, "but the profile says", profileCountry, "— correcting:", fieldLabel);
+        console.warn("[DsAutoapply] country shows", currentText, "but the profile says", profileCountry, "— correcting:", fieldLabel);
         const corrected = await fillCustomCombobox(button, profileCountry, fieldLabel);
         recordResult(
           corrected ? "filled" : "skipped",
@@ -8720,7 +8718,7 @@
       if (isGenderIdentityQuestion(questionText)) {
         attemptedSignatures.add(signature);
         const stored = profile?.gender;
-        console.log("[AskJobs] generic combobox recognized as gender identity, stored value:", stored, "->", fieldLabel);
+        console.log("[DsAutoapply] generic combobox recognized as gender identity, stored value:", stored, "->", fieldLabel);
         if (stored) {
           // The real options only render once the popup opens (unlike a
           // native <select>), so there's nothing to match against yet —
@@ -8750,7 +8748,7 @@
       if (isDisabilityQuestion(questionText)) {
         attemptedSignatures.add(signature);
         const stored = eeoDisabilityText();
-        console.log("[AskJobs] generic combobox recognized as disability status, stored value:", stored, "->", fieldLabel);
+        console.log("[DsAutoapply] generic combobox recognized as disability status, stored value:", stored, "->", fieldLabel);
         if (stored) {
           renderStoredValueSuggestion(fieldLabel, stored, async () => {
             const result = await fillCustomComboboxBestEffort(button, stored, fieldLabel);
@@ -8768,7 +8766,7 @@
         const options = await gatherComboboxOptions(button);
         const choice = pickReferralSourceOption(options);
         if (!choice) {
-          console.log("[AskJobs] generic combobox recognized as referral source, but no Careers/LinkedIn option among:", options, "->", fieldLabel);
+          console.log("[DsAutoapply] generic combobox recognized as referral source, but no Careers/LinkedIn option among:", options, "->", fieldLabel);
           recordResult("skipped", fieldLabel, "No Careers or LinkedIn option offered — please choose directly");
           continue;
         }
@@ -8782,7 +8780,7 @@
         await new Promise((resolve) => setTimeout(resolve, 250));
         let filled = await fillCustomCombobox(button, choice, fieldLabel);
         if (!filled) filled = await pickComboboxOptionDirect(button, choice);
-        console.log("[AskJobs] generic combobox recognized as referral source ->", filled ? "filled" : "fill failed", choice, ":", fieldLabel);
+        console.log("[DsAutoapply] generic combobox recognized as referral source ->", filled ? "filled" : "fill failed", choice, ":", fieldLabel);
         recordResult(filled ? "filled" : "skipped", fieldLabel, filled ? choice : `Couldn't select "${choice}"`);
         continue;
       }
@@ -8795,7 +8793,7 @@
         attemptedSignatures.add(signature);
         const options = await gatherComboboxOptions(button);
         const choice = bestVeteranOptionText(options);
-        console.log("[AskJobs] generic combobox recognized as veteran — options:", options, "-> pick:", choice, ":", fieldLabel);
+        console.log("[DsAutoapply] generic combobox recognized as veteran — options:", options, "-> pick:", choice, ":", fieldLabel);
         if (choice) {
           // Filled directly, no review card — the user's standing rule:
           // veteran defaults to "not a protected veteran", like disability.
@@ -8812,7 +8810,7 @@
       if (isCurrentLocationQuestion(questionText)) {
         attemptedSignatures.add(signature);
         const stored = valueForKey("currentLocation");
-        console.log("[AskJobs] generic combobox recognized as current location, stored value:", stored, "->", fieldLabel);
+        console.log("[DsAutoapply] generic combobox recognized as current location, stored value:", stored, "->", fieldLabel);
         if (stored) {
           renderStoredValueSuggestion(fieldLabel, stored, async () => {
             const result = await fillCustomComboboxBestEffort(button, stored, fieldLabel);
@@ -8848,7 +8846,7 @@
       if (educationKey) {
         attemptedSignatures.add(signature);
         const stored = profile?.education?.[0]?.[educationKey];
-        console.log("[AskJobs] generic combobox recognized as education field", educationKey, "stored value:", stored, "->", fieldLabel);
+        console.log("[DsAutoapply] generic combobox recognized as education field", educationKey, "stored value:", stored, "->", fieldLabel);
         if (stored) {
           // Confirmed real (KKR/Greenhouse): Degree/Discipline fetch their
           // options from a remote search endpoint keyed on whatever gets
@@ -8876,7 +8874,7 @@
       if (isPhoneDeviceTypeQuestion(questionText)) {
         attemptedSignatures.add(signature);
         const filled = await fillCustomCombobox(button, "Mobile", fieldLabel);
-        console.log("[AskJobs] generic combobox recognized as phone device type ->", filled ? "filled Mobile" : "fill failed", ":", fieldLabel);
+        console.log("[DsAutoapply] generic combobox recognized as phone device type ->", filled ? "filled Mobile" : "fill failed", ":", fieldLabel);
         recordResult(filled ? "filled" : "skipped", fieldLabel, filled ? "Mobile" : `Couldn't find a matching option for "Mobile"`);
         continue;
       }
@@ -8910,7 +8908,7 @@
       if (addressPartKey === "addressState" || addressPartKey === "addressCity") {
         attemptedSignatures.add(signature);
         const stored = valueForKey(addressPartKey);
-        console.log("[AskJobs] generic combobox recognized as", addressPartKey, "stored value:", stored, "->", fieldLabel);
+        console.log("[DsAutoapply] generic combobox recognized as", addressPartKey, "stored value:", stored, "->", fieldLabel);
         if (!stored) {
           recordResult("skipped", fieldLabel, `No ${addressPartKey === "addressState" ? "state" : "city"} saved on the profile — please choose directly`);
           continue;
@@ -8930,7 +8928,7 @@
         // undefined, so this suggestion silently never appeared for any
         // custom-combobox-shaped Country field, even with real data set.
         const stored = profile?.addressCountry;
-        console.log("[AskJobs] generic combobox recognized as country, stored value:", stored, "->", fieldLabel);
+        console.log("[DsAutoapply] generic combobox recognized as country, stored value:", stored, "->", fieldLabel);
         if (stored) {
           renderStoredValueSuggestion(fieldLabel, stored, async () => {
             const result = await fillCustomComboboxBestEffort(button, stored, fieldLabel);
@@ -8946,7 +8944,7 @@
       if (isCitizenshipQuestion(questionText)) {
         attemptedSignatures.add(signature);
         const stored = profile?.citizenshipCountry;
-        console.log("[AskJobs] generic combobox recognized as citizenship, stored value:", stored, "->", fieldLabel);
+        console.log("[DsAutoapply] generic combobox recognized as citizenship, stored value:", stored, "->", fieldLabel);
         if (stored) {
           renderStoredValueSuggestion(fieldLabel, stored, async () => {
             const result = await fillCustomComboboxBestEffort(button, stored, fieldLabel);
@@ -8962,14 +8960,14 @@
       if (isSensitiveSelfIdQuestion(questionText)) {
         attemptedSignatures.add(signature);
         const stored = sensitiveSelfIdSingleValue(questionText);
-        console.log("[AskJobs] generic combobox recognized as sensitive self-ID question, stored value:", stored, "->", fieldLabel);
+        console.log("[DsAutoapply] generic combobox recognized as sensitive self-ID question, stored value:", stored, "->", fieldLabel);
         // Race: the fixed rule in pickRaceOptionText (Asian, else the
         // Indian-mentioning option), read from the real list — never the AI,
         // and also with no race saved (the user: all candidates are Indian).
         if (isRaceOnlyQuestion(questionText)) {
           const options = await gatherComboboxOptions(button);
           const pick = pickRaceOptionText(options);
-          console.log("[AskJobs] race combobox: options", options, "-> pick:", pick);
+          console.log("[DsAutoapply] race combobox: options", options, "-> pick:", pick);
           if (!pick) {
             recordResult("skipped", fieldLabel, "No Asian or Indian option offered — please choose directly");
             continue;
@@ -9019,19 +9017,19 @@
         const rawLabel = labelForField(button) || button.getAttribute("aria-label") || "";
         const rawLabelLength = rawLabel.trim().length;
         if (rawLabelLength < 10) {
-          console.log("[AskJobs] generic combobox not recognized and label too short to queue:", fieldLabel);
+          console.log("[DsAutoapply] generic combobox not recognized and label too short to queue:", fieldLabel);
           continue;
         }
         if (rawLabelLength > MAX_QUESTION_LABEL_LENGTH) {
-          console.log("[AskJobs] generic combobox skipped — label suspiciously long (", rawLabelLength, "chars), likely an over-broad container match, not a real question:", fieldLabel);
+          console.log("[DsAutoapply] generic combobox skipped — label suspiciously long (", rawLabelLength, "chars), likely an over-broad container match, not a real question:", fieldLabel);
           continue;
         }
         if (isAddressPartLabel(fieldLabel)) {
           attemptedSignatures.add(signature);
-          console.log("[AskJobs] address field not sent to the AI:", fieldLabel);
+          console.log("[DsAutoapply] address field not sent to the AI:", fieldLabel);
           continue;
         }
-        console.log("[AskJobs] generic combobox not recognized — queueing for AI:", fieldLabel);
+        console.log("[DsAutoapply] generic combobox not recognized — queueing for AI:", fieldLabel);
         queuedFieldSignatures.add(signature);
         const options = await gatherComboboxOptions(button);
         pendingClassificationItems.push({
@@ -9046,14 +9044,14 @@
 
       const answer = radioAnswerForKey(matcher.key, questionText);
       if (answer === null) {
-        console.log("[AskJobs] generic combobox recognized as", matcher.key, "but no stored preference:", fieldLabel);
+        console.log("[DsAutoapply] generic combobox recognized as", matcher.key, "but no stored preference:", fieldLabel);
         recordResult("skipped", fieldLabel, "Recognized, but no stored preference set yet");
         continue;
       }
 
       attemptedSignatures.add(signature);
       const wantedText = answer ? "Yes" : "No";
-      console.log("[AskJobs] generic combobox recognized as", matcher.key, "-> attempting", wantedText, "for:", fieldLabel);
+      console.log("[DsAutoapply] generic combobox recognized as", matcher.key, "-> attempting", wantedText, "for:", fieldLabel);
       let filled = await fillCustomCombobox(button, wantedText, fieldLabel);
       let filledWith = wantedText;
       // Work authorization asked as a visa-type list, no Yes/No — confirmed
@@ -9064,7 +9062,7 @@
         dismissOpenCombobox(button);
         const options = await gatherComboboxOptions(button);
         const visaPick = pickWorkAuthorizationVisaOption(options);
-        console.log("[AskJobs] work authorization has no Yes/No — options:", options, "-> pick:", visaPick);
+        console.log("[DsAutoapply] work authorization has no Yes/No — options:", options, "-> pick:", visaPick);
         if (visaPick) {
           await new Promise((resolve) => setTimeout(resolve, 250));
           filled = (await fillCustomCombobox(button, visaPick, fieldLabel)) || (await pickComboboxOptionDirect(button, visaPick));
@@ -9076,7 +9074,7 @@
         dismissOpenCombobox(button);
         const options = await gatherComboboxOptions(button);
         const nonePick = pickNoClearanceOption(options);
-        console.log("[AskJobs] active clearance has no Yes/No — options:", options, "-> pick:", nonePick);
+        console.log("[DsAutoapply] active clearance has no Yes/No — options:", options, "-> pick:", nonePick);
         if (nonePick) {
           await new Promise((resolve) => setTimeout(resolve, 250));
           filled = (await fillCustomCombobox(button, nonePick, fieldLabel)) || (await pickComboboxOptionDirect(button, nonePick));
@@ -9093,11 +9091,11 @@
         }
         filled = await fillIcimsCustomDropdown(select, filledWith, fieldLabel);
       }
-      console.log("[AskJobs] generic combobox", filled ? "filled" : "fill failed", ":", fieldLabel, "->", filledWith);
+      console.log("[DsAutoapply] generic combobox", filled ? "filled" : "fill failed", ":", fieldLabel, "->", filledWith);
       recordResult(filled ? "filled" : "skipped", fieldLabel, filled ? filledWith : `Couldn't find a matching option for "${wantedText}"`);
     }
     if (sawDetached) {
-      console.log("[AskJobs] some dropdowns were re-built by the page during this pass — rescanning for the fresh ones");
+      console.log("[DsAutoapply] some dropdowns were re-built by the page during this pass — rescanning for the fresh ones");
       setTimeout(() => scanAndFill(document), 1200);
     }
   }
@@ -9406,7 +9404,7 @@
 
   function updateSidebarCounter() {
     if (!sidebarShadow) return;
-    const counter = sidebarShadow.querySelector("#askjobs-counter");
+    const counter = sidebarShadow.querySelector("#dsautoapply-counter");
     if (counter) {
       counter.textContent = skippedCount
         ? `${filledCount} filled, ${skippedCount} need attention`
@@ -9421,7 +9419,7 @@
   // stays small enough (a few dozen fields per application) for this to be
   // cheap, and it's simpler than diffing.
   function renderFieldResults() {
-    const container = sidebarShadow?.querySelector("#askjobs-field-results");
+    const container = sidebarShadow?.querySelector("#dsautoapply-field-results");
     if (!container) return;
     container.innerHTML = "";
 
@@ -9474,6 +9472,116 @@
     anchor.click();
     anchor.remove();
   }
+  // "Ask about any question" box in the sidebar: for a question the scan
+  // didn't pick up, the recruiter pastes it in and gets an answer from the
+  // candidate's resume and profile (same endpoint as the AI pass, with
+  // bestGuess so it gives the closest answer instead of nothing), then
+  // copies it into the form themselves. Nothing here touches the page.
+  function wireAskBox(shadow) {
+    const box = shadow.querySelector("#dsautoapply-ask");
+    const input = shadow.querySelector("#dsautoapply-ask-input");
+    const answerBox = shadow.querySelector("#dsautoapply-ask-answer");
+    const askBtn = shadow.querySelector("#dsautoapply-ask-btn");
+    const copyBtn = shadow.querySelector("#dsautoapply-ask-copy-btn");
+    const status = shadow.querySelector("#dsautoapply-ask-status");
+    const setStatus = (text) => {
+      status.textContent = text || "";
+      status.classList.toggle("hidden", !text);
+    };
+    // Keys typed here must not reach the page's own shortcuts (some ATS
+    // forms listen on the document and act on Enter/Escape).
+    for (const type of ["keydown", "keyup", "keypress"]) {
+      box.addEventListener(type, (e) => e.stopPropagation());
+    }
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        askBtn.click();
+      }
+    });
+
+    askBtn.addEventListener("click", async () => {
+      const questionText = input.value.trim();
+      if (!questionText) {
+        setStatus("Paste a question first.");
+        return;
+      }
+      if (!pendingHandoff?.candidateId) {
+        setStatus("Pick a candidate first (Apply from the Consultant app, or the extension popup).");
+        return;
+      }
+      askBtn.disabled = true;
+      // A new question never shows the previous question's answer.
+      answerBox.value = "";
+      answerBox.classList.add("hidden");
+      copyBtn.classList.add("hidden");
+      setStatus("Getting an answer from the candidate's résumé and profile…");
+      try {
+        if (!resumeRawText) await getResumeFileUrl().catch(() => null); // also loads the résumé text
+        const jobDescription = ((await getJobDescriptionText().catch(() => "")) || "").slice(0, 1500);
+        const response = await sendMessage({
+          type: "API_FETCH",
+          path: "/api/v1/extension/answer-qualification-questions",
+          options: {
+            method: "POST",
+            body: JSON.stringify({
+              candidateId: pendingHandoff.candidateId,
+              jobTitle: pendingHandoff?.jobTitle,
+              company: pendingHandoff?.companyName,
+              jobDescription,
+              resumeText: (resumeRawText || "").slice(0, 6000),
+              questions: [{ questionText, options: [] }],
+              bestGuess: true,
+            }),
+          },
+        });
+        if (!response?.ok) {
+          console.warn("[DsAutoapply] ask-a-question failed:", response);
+          setStatus(
+            response?.status === 401
+              ? "Extension disconnected — generate a new token and reconnect (see Settings)."
+              : response?.status === 429
+                ? "AI rate limit reached — try again later."
+                : "Couldn't reach the AI — please try again.",
+          );
+          return;
+        }
+        const answer = response.data?.answers?.[0];
+        if (!answer) {
+          setStatus("The AI couldn't come up with an answer for this one — try rewording the question.");
+          return;
+        }
+        answerBox.value = answer;
+        answerBox.classList.remove("hidden");
+        copyBtn.classList.remove("hidden");
+        setStatus("Check the answer (you can edit it), then Copy and paste it into the form.");
+      } catch (error) {
+        console.warn("[DsAutoapply] ask-a-question failed:", error);
+        setStatus("Couldn't reach the AI — please try again.");
+      } finally {
+        askBtn.disabled = false;
+      }
+    });
+
+    copyBtn.addEventListener("click", async () => {
+      const text = answerBox.value;
+      if (!text) return;
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch {
+        // Clipboard API blocked on this page — fall back to selecting the
+        // box and the older copy command.
+        answerBox.focus();
+        answerBox.select();
+        try { copied = document.execCommand("copy"); } catch { copied = false; }
+      }
+      copyBtn.textContent = copied ? "Copied ✓" : "Select & copy manually";
+      setTimeout(() => { copyBtn.textContent = "Copy"; }, 1500);
+    });
+  }
+
   async function downloadApplicationDocument(kind) {
     if (!pendingHandoff?.candidateId) {
       showAiStatus("Pick a candidate first (Apply from the Consultant app, or the extension popup) — then the résumé and cover letter can be downloaded.");
@@ -9515,7 +9623,7 @@
       saveDataUrl(original.dataUrl, resumeFileName || "resume.pdf");
       showAiStatus(`Résumé downloaded (${resumeFileName || "resume.pdf"}).`);
     } catch (error) {
-      console.warn("[AskJobs] document download failed:", kind, error);
+      console.warn("[DsAutoapply] document download failed:", kind, error);
       showAiStatus(`Couldn't download the ${what} — please try again.`);
     }
   }
@@ -9523,7 +9631,7 @@
   function showManualResumePrompt() {
     if (!resumeFileUrl) return;
     if (window.self !== window.top) {
-      window.top.postMessage({ source: "askjobs-extension", type: "remote-resume-prompt", resumeFileUrl }, "*");
+      window.top.postMessage({ source: "dsautoapply-extension", type: "remote-resume-prompt", resumeFileUrl }, "*");
       return;
     }
     showManualResumePromptLocal(resumeFileUrl);
@@ -9531,7 +9639,7 @@
 
   function showManualResumePromptLocal(url) {
     if (!sidebarShadow) return;
-    const link = sidebarShadow.querySelector("#askjobs-resume-link");
+    const link = sidebarShadow.querySelector("#dsautoapply-resume-link");
     if (!link) return;
     const anchor = link.querySelector("a");
     if (anchor) anchor.href = url;
@@ -9566,13 +9674,13 @@
     pendingClassificationItems = [];
 
     if (window.self !== window.top) {
-      window.top.postMessage({ source: "askjobs-extension", type: "remote-new-fields-prompt" }, "*");
+      window.top.postMessage({ source: "dsautoapply-extension", type: "remote-new-fields-prompt" }, "*");
       return;
     }
     if (!sidebarShadow) return;
-    const counter = sidebarShadow.querySelector("#askjobs-counter");
+    const counter = sidebarShadow.querySelector("#dsautoapply-counter");
     if (counter) counter.textContent = "New fields detected — click Fill again";
-    const resultsContainer = sidebarShadow.querySelector("#askjobs-ai-results");
+    const resultsContainer = sidebarShadow.querySelector("#dsautoapply-ai-results");
     if (resultsContainer) resultsContainer.innerHTML = "";
   }
 
@@ -9669,12 +9777,12 @@
     if (window.self !== window.top) return;
 
     const host = document.createElement("div");
-    host.id = "askjobs-autofill-host";
+    host.id = "dsautoapply-autofill-host";
     document.documentElement.appendChild(host);
 
     const shadow = host.attachShadow({ mode: "open" });
     shadow.innerHTML = `
-      <style id="askjobs-position-style"></style>
+      <style id="dsautoapply-position-style"></style>
       <style>
         .hidden { display: none !important; }
         * { box-sizing: border-box; }
@@ -9708,7 +9816,7 @@
            reset inherited properties already computed on our injected host
            element before they cascade into this shadow tree — a page-wide
            reset (e.g. a Tailwind-style near-zero line-height on divs)
-           applied to #askjobs-autofill-host in the light DOM flows straight
+           applied to #dsautoapply-autofill-host in the light DOM flows straight
            through to every element in here unless something inside
            explicitly overrides it. The .panel rule above sets a sane
            default, but only for properties that are actually INHERITED —
@@ -9719,17 +9827,17 @@
         .panel, .panel * { line-height: 1.4; box-sizing: border-box; }
         .title { font-weight: 700; font-size: 14px; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; cursor: move; user-select: none; color: #111827; }
         .dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; flex: 0 0 auto; }
-        #askjobs-minimize-btn {
+        #dsautoapply-minimize-btn {
           margin: 0 0 0 auto; width: auto; padding: 2px 8px; font-size: 16px; line-height: 1;
           background: transparent; color: #9ca3af; box-shadow: none; border-radius: 6px;
         }
-        #askjobs-minimize-btn:hover { background: #f3f4f6; color: #374151; opacity: 1; }
+        #dsautoapply-minimize-btn:hover { background: #f3f4f6; color: #374151; opacity: 1; }
         /* Collapsed form of the whole sidebar — a small draggable circle that
            stays out of the way of the actual application form underneath,
            while still being one click away instead of gone entirely (the
            only other way to get the panel back is re-clicking the browser
            toolbar icon, which most people won't think to do mid-application). */
-        #askjobs-bubble {
+        #dsautoapply-bubble {
           position: relative;
           width: 44px; height: 44px; border-radius: 50%; cursor: default; user-select: none;
           background: #C02C2A; box-shadow: 0 8px 20px rgba(15,23,42,0.28), 0 2px 6px rgba(15,23,42,0.12);
@@ -9737,17 +9845,17 @@
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
           font-weight: 700; font-size: 13px; color: #fff;
         }
-        #askjobs-bubble:hover { opacity: 0.92; }
-        #askjobs-bubble .dot {
+        #dsautoapply-bubble:hover { opacity: 0.92; }
+        #dsautoapply-bubble .dot {
           position: absolute; top: -1px; right: -1px;
           width: 10px; height: 10px; border: 2px solid #fff;
         }
-        #askjobs-counter {
+        #dsautoapply-counter {
           display: inline-flex; align-items: center; font-size: 12px; font-weight: 600;
           color: #166534; background: #ecfdf5; border: 1px solid #bbf7d0; border-radius: 999px;
           padding: 4px 10px; margin-bottom: 12px; cursor: pointer;
         }
-        #askjobs-counter.attention { color: #92400e; background: #fffbeb; border-color: #fde68a; }
+        #dsautoapply-counter.attention { color: #92400e; background: #fffbeb; border-color: #fde68a; }
         button {
           margin-top: 8px; width: 100%; border: none; border-radius: 10px; padding: 11px 14px;
           font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit;
@@ -9756,19 +9864,19 @@
         button:active { transform: scale(0.99); }
         button:hover { opacity: 0.92; }
         button:disabled { opacity: 0.5; cursor: default; }
-        #askjobs-fill-btn { background: #C02C2A; color: #fff; box-shadow: 0 4px 10px rgba(192,44,42,0.25); }
-        #askjobs-ai-fill-btn { background: #f3f4f6; color: #374151; border: 1px solid #e5e7eb; }
-        #askjobs-fill-btn:disabled, #askjobs-ai-fill-btn:disabled { opacity: 0.6; cursor: progress; box-shadow: none; }
-        #askjobs-fill-controls { display: flex; gap: 8px; margin-top: 8px; }
-        #askjobs-fill-controls.hidden { display: none; }
-        #askjobs-fill-controls button { flex: 1; margin: 0; padding: 8px 10px; font-size: 12.5px; font-weight: 600; border-radius: 8px; cursor: pointer; }
-        #askjobs-pause-btn { background: #fff7ed; color: #9a3412; border: 1px solid #fed7aa; }
-        #askjobs-stop-btn { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
-        #askjobs-resume-link { margin-top: 10px; font-size: 11.5px; color: #6b7280; background: #f9fafb; border-radius: 8px; padding: 8px 10px; }
-        #askjobs-resume-link a { color: #C02C2A; font-weight: 600; text-decoration: none; }
-        #askjobs-resume-link a:hover { text-decoration: underline; }
-        #askjobs-ai-status { font-size: 11.5px; color: #6b7280; margin-top: 8px; }
-        #askjobs-ai-results { max-height: 320px; overflow-y: auto; margin-top: 8px; }
+        #dsautoapply-fill-btn { background: #C02C2A; color: #fff; box-shadow: 0 4px 10px rgba(192,44,42,0.25); }
+        #dsautoapply-ai-fill-btn { background: #f3f4f6; color: #374151; border: 1px solid #e5e7eb; }
+        #dsautoapply-fill-btn:disabled, #dsautoapply-ai-fill-btn:disabled { opacity: 0.6; cursor: progress; box-shadow: none; }
+        #dsautoapply-fill-controls { display: flex; gap: 8px; margin-top: 8px; }
+        #dsautoapply-fill-controls.hidden { display: none; }
+        #dsautoapply-fill-controls button { flex: 1; margin: 0; padding: 8px 10px; font-size: 12.5px; font-weight: 600; border-radius: 8px; cursor: pointer; }
+        #dsautoapply-pause-btn { background: #fff7ed; color: #9a3412; border: 1px solid #fed7aa; }
+        #dsautoapply-stop-btn { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+        #dsautoapply-resume-link { margin-top: 10px; font-size: 11.5px; color: #6b7280; background: #f9fafb; border-radius: 8px; padding: 8px 10px; }
+        #dsautoapply-resume-link a { color: #C02C2A; font-weight: 600; text-decoration: none; }
+        #dsautoapply-resume-link a:hover { text-decoration: underline; }
+        #dsautoapply-ai-status { font-size: 11.5px; color: #6b7280; margin-top: 8px; }
+        #dsautoapply-ai-results { max-height: 320px; overflow-y: auto; margin-top: 8px; }
         .ai-item { background: #f9fafb; border: 1px solid #eef0f3; border-radius: 10px; padding: 10px; margin-top: 8px; }
         .ai-item-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; margin-bottom: 6px; }
         .ai-question { font-size: 11.5px; font-weight: 600; color: #374151; }
@@ -9781,7 +9889,7 @@
                           padding: 8px; resize: vertical; min-height: 50px; }
         .ai-answer-box:focus { outline: none; border-color: #C02C2A; }
         .ai-insert-btn { margin-top: 6px; background: #16a34a; color: #fff; }
-        #askjobs-field-results { max-height: 280px; overflow-y: auto; margin-top: 12px; border-top: 1px solid #f1f2f4; padding-top: 10px; }
+        #dsautoapply-field-results { max-height: 280px; overflow-y: auto; margin-top: 12px; border-top: 1px solid #f1f2f4; padding-top: 10px; }
         .field-row { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid #f6f7f8; }
         .field-row:last-child { border-bottom: none; }
         .field-icon { flex: 0 0 auto; font-size: 12px; line-height: 1.5; width: 16px; text-align: center; }
@@ -9790,64 +9898,84 @@
         .field-text { flex: 1 1 auto; min-width: 0; }
         .field-label { font-size: 12px; font-weight: 500; color: #1f2937; word-break: break-word; }
         .field-detail { font-size: 11px; color: #9ca3af; margin-top: 1px; word-break: break-word; }
-        #askjobs-download-row { display: flex; gap: 8px; margin-top: 8px; }
-        #askjobs-download-row button { flex: 1; width: auto !important; margin: 0 !important; padding: 7px 10px !important; font-size: 12px !important;
+        #dsautoapply-download-row { display: flex; gap: 8px; margin-top: 8px; }
+        #dsautoapply-download-row button { flex: 1; width: auto !important; margin: 0 !important; padding: 7px 10px !important; font-size: 12px !important;
                                        font-weight: 600; border-radius: 8px; cursor: pointer; background: #fff; color: #374151; border: 1px solid #d1d5db; }
-        #askjobs-download-row button:disabled { opacity: 0.6; cursor: default; }
-        #askjobs-suggest-list { margin-top: 10px; border-top: 1px solid #f1f2f4; padding-top: 8px; }
+        #dsautoapply-download-row button:disabled { opacity: 0.6; cursor: default; }
+        #dsautoapply-suggest-list { margin-top: 10px; border-top: 1px solid #f1f2f4; padding-top: 8px; }
         .suggest-heading { font-size: 11px; font-weight: 600; color: #6b7280; margin-bottom: 4px; }
         .suggest-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; border-bottom: 1px solid #f6f7f8; }
         .suggest-row:last-child { border-bottom: none; }
         .suggest-text { flex: 1 1 auto; min-width: 0; }
         .suggest-label { font-size: 12px; color: #1f2937; word-break: break-word; }
         .suggest-note { font-size: 11px; color: #9ca3af; margin-top: 1px; }
+        #dsautoapply-ask { margin-top: 10px; border-top: 1px solid #f1f2f4; padding-top: 8px; }
+        #dsautoapply-ask-input { min-height: 44px; }
+        #dsautoapply-ask-row { display: flex; gap: 8px; margin-top: 6px; }
+        #dsautoapply-ask-row button { flex: 1; width: auto !important; margin: 0 !important; padding: 7px 10px !important; font-size: 12px !important;
+                                  font-weight: 600; border-radius: 8px; cursor: pointer; }
+        #dsautoapply-ask-btn { background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; }
+        #dsautoapply-ask-copy-btn { background: #fff; color: #374151; border: 1px solid #d1d5db; }
+        #dsautoapply-ask-row button:disabled { opacity: 0.6; cursor: default; }
+        #dsautoapply-ask-answer { margin-top: 6px; }
+        #dsautoapply-ask-status { font-size: 11px; color: #6b7280; margin-top: 4px; }
         .suggest-btn { flex: 0 0 auto; width: auto !important; margin: 0 !important; padding: 5px 10px !important;
                        font-size: 11.5px !important; background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; }
       </style>
-      <div class="panel" id="askjobs-panel">
+      <div class="panel" id="dsautoapply-panel">
         <div class="title">
           <span class="dot"></span> ${BRAND_NAME}
-          <button id="askjobs-minimize-btn" title="Minimize">–</button>
+          <button id="dsautoapply-minimize-btn" title="Minimize">–</button>
         </div>
-        <div id="askjobs-counter" title="Click to show/hide details">Ready</div>
-        <button id="askjobs-fill-btn">Fill this application</button>
-        <button id="askjobs-ai-fill-btn">AI-fill remaining questions</button>
-        <div id="askjobs-fill-controls" class="hidden">
-          <button id="askjobs-pause-btn">❚❚ Pause</button>
-          <button id="askjobs-stop-btn">■ Stop</button>
+        <div id="dsautoapply-counter" title="Click to show/hide details">Ready</div>
+        <button id="dsautoapply-fill-btn">Fill this application</button>
+        <button id="dsautoapply-ai-fill-btn">AI-fill remaining questions</button>
+        <div id="dsautoapply-fill-controls" class="hidden">
+          <button id="dsautoapply-pause-btn">❚❚ Pause</button>
+          <button id="dsautoapply-stop-btn">■ Stop</button>
         </div>
-        <div id="askjobs-download-row">
-          <button id="askjobs-dl-resume-btn" title="Download the résumé for this application">⬇ Résumé</button>
-          <button id="askjobs-dl-cover-btn" title="Download the cover letter for this application">⬇ Cover letter</button>
+        <div id="dsautoapply-download-row">
+          <button id="dsautoapply-dl-resume-btn" title="Download the résumé for this application">⬇ Résumé</button>
+          <button id="dsautoapply-dl-cover-btn" title="Download the cover letter for this application">⬇ Cover letter</button>
         </div>
-        <div id="askjobs-ai-status" class="hidden"></div>
-        <div id="askjobs-ai-results"></div>
-        <div id="askjobs-suggest-list"></div>
-        <div id="askjobs-field-results"></div>
-        <div id="askjobs-resume-link" class="hidden">
+        <div id="dsautoapply-ask">
+          <div class="suggest-heading">Ask about any question</div>
+          <textarea id="dsautoapply-ask-input" class="ai-answer-box" placeholder="Paste a question from the form…"></textarea>
+          <textarea id="dsautoapply-ask-answer" class="ai-answer-box hidden" placeholder="Answer"></textarea>
+          <div id="dsautoapply-ask-row">
+            <button id="dsautoapply-ask-btn">Get answer</button>
+            <button id="dsautoapply-ask-copy-btn" class="hidden">Copy</button>
+          </div>
+          <div id="dsautoapply-ask-status" class="hidden"></div>
+        </div>
+        <div id="dsautoapply-ai-status" class="hidden"></div>
+        <div id="dsautoapply-ai-results"></div>
+        <div id="dsautoapply-suggest-list"></div>
+        <div id="dsautoapply-field-results"></div>
+        <div id="dsautoapply-resume-link" class="hidden">
           Couldn't auto-attach your resume —
           <a href="${resumeFileUrl || "#"}" target="_blank" rel="noopener noreferrer">download it here</a>
           and attach it manually.
         </div>
       </div>
-      <div id="askjobs-bubble" class="hidden" title="Click to restore ${BRAND_NAME}">${BRAND_INITIALS}<span class="dot"></span></div>
+      <div id="dsautoapply-bubble" class="hidden" title="Click to restore ${BRAND_NAME}">${BRAND_INITIALS}<span class="dot"></span></div>
     `;
 
     sidebarShadow = shadow;
     sidebarHost = host;
-    setHostPosition(host, shadow.querySelector("#askjobs-position-style"), { top: "16px", right: "16px" });
-    shadow.querySelector("#askjobs-fill-btn").addEventListener("click", () => triggerEverywhere("remote-trigger-fill"));
-    shadow.querySelector("#askjobs-ai-fill-btn").addEventListener("click", () => triggerEverywhere("remote-trigger-ai-fill"));
-    shadow.querySelector("#askjobs-pause-btn").addEventListener("click", () => {
+    setHostPosition(host, shadow.querySelector("#dsautoapply-position-style"), { top: "16px", right: "16px" });
+    shadow.querySelector("#dsautoapply-fill-btn").addEventListener("click", () => triggerEverywhere("remote-trigger-fill"));
+    shadow.querySelector("#dsautoapply-ai-fill-btn").addEventListener("click", () => triggerEverywhere("remote-trigger-ai-fill"));
+    shadow.querySelector("#dsautoapply-pause-btn").addEventListener("click", () => {
       const paused = !fillControl.paused;
       setFillControl({ paused });
       showAiStatus(paused ? "Paused — click Resume to continue, or Stop to end the fill." : "");
     });
-    shadow.querySelector("#askjobs-stop-btn").addEventListener("click", () => {
+    shadow.querySelector("#dsautoapply-stop-btn").addEventListener("click", () => {
       setFillControl({ stopped: true });
       showAiStatus("Stopped — nothing more will be filled until you click Fill this application again.");
     });
-    for (const [id, kind] of [["#askjobs-dl-resume-btn", "resume"], ["#askjobs-dl-cover-btn", "coverLetter"]]) {
+    for (const [id, kind] of [["#dsautoapply-dl-resume-btn", "resume"], ["#dsautoapply-dl-cover-btn", "coverLetter"]]) {
       const btn = shadow.querySelector(id);
       btn.addEventListener("click", async () => {
         btn.disabled = true;
@@ -9858,9 +9986,10 @@
         }
       });
     }
+    wireAskBox(shadow);
     renderBusyButtons();
-    shadow.querySelector("#askjobs-counter").addEventListener("click", () => {
-      const details = shadow.querySelector("#askjobs-field-results");
+    shadow.querySelector("#dsautoapply-counter").addEventListener("click", () => {
+      const details = shadow.querySelector("#dsautoapply-field-results");
       details.classList.toggle("hidden");
     });
     // Minimize/restore — collapses the whole panel into a small draggable
@@ -9868,15 +9997,15 @@
     // underneath fully visible again short of closing the tab. Toggling
     // which of the two elements is hidden is enough on its own; nothing
     // about their content needs to change between states.
-    const panel = shadow.querySelector("#askjobs-panel");
-    const bubble = shadow.querySelector("#askjobs-bubble");
-    const minimizeBtn = shadow.querySelector("#askjobs-minimize-btn");
+    const panel = shadow.querySelector("#dsautoapply-panel");
+    const bubble = shadow.querySelector("#dsautoapply-bubble");
+    const minimizeBtn = shadow.querySelector("#dsautoapply-minimize-btn");
     // Sits inside .title, which is the drag handle below — its own
     // mousedown would otherwise bubble up and start a drag the instant
     // someone tries to click this button, since bubbling happens
     // independently of the click handler underneath.
     minimizeBtn.addEventListener("mousedown", (e) => e.stopPropagation());
-    const positionStyle = shadow.querySelector("#askjobs-position-style");
+    const positionStyle = shadow.querySelector("#dsautoapply-position-style");
     minimizeBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       const panelRect = host.getBoundingClientRect(); // still the full panel here, before hiding it
@@ -10003,11 +10132,11 @@
   function setFillControl(change, { relay = true } = {}) {
     Object.assign(fillControl, change);
     if (change.stopped) fillControl.paused = false;
-    console.log("[AskJobs] fill control:", JSON.stringify(fillControl));
+    console.log("[DsAutoapply] fill control:", JSON.stringify(fillControl));
     if (relay) {
       for (const iframe of document.querySelectorAll("iframe")) {
         try {
-          iframe.contentWindow?.postMessage({ source: "askjobs-extension", type: "remote-fill-control", change }, "*");
+          iframe.contentWindow?.postMessage({ source: "dsautoapply-extension", type: "remote-fill-control", change }, "*");
         } catch {
           // Cross-origin frame that rejected the call — nothing to relay to.
         }
@@ -10027,7 +10156,7 @@
   function setBusy(kind, on) {
     if (window.self !== window.top) {
       try {
-        window.top.postMessage({ source: "askjobs-extension", type: "remote-busy", kind, on }, "*");
+        window.top.postMessage({ source: "dsautoapply-extension", type: "remote-busy", kind, on }, "*");
       } catch {
         // Top frame unreachable — nothing to grey out.
       }
@@ -10052,16 +10181,16 @@
 
   function renderBusyButtons() {
     if (!sidebarShadow) return;
-    const fillBtn = sidebarShadow.querySelector("#askjobs-fill-btn");
-    const aiBtn = sidebarShadow.querySelector("#askjobs-ai-fill-btn");
+    const fillBtn = sidebarShadow.querySelector("#dsautoapply-fill-btn");
+    const aiBtn = sidebarShadow.querySelector("#dsautoapply-ai-fill-btn");
     if (!fillBtn || !aiBtn) return;
     const busy = busyCounts.fill > 0 || busyCounts.ai > 0;
     fillBtn.disabled = busy;
     aiBtn.disabled = busy;
     fillBtn.textContent = busyCounts.fill > 0 ? (fillControl.paused ? "Paused" : "Filling…") : "Fill this application";
     aiBtn.textContent = busyCounts.ai > 0 ? (fillControl.paused ? "Paused" : "AI answering…") : "AI-fill remaining questions";
-    const controls = sidebarShadow.querySelector("#askjobs-fill-controls");
-    const pauseBtn = sidebarShadow.querySelector("#askjobs-pause-btn");
+    const controls = sidebarShadow.querySelector("#dsautoapply-fill-controls");
+    const pauseBtn = sidebarShadow.querySelector("#dsautoapply-pause-btn");
     if (controls && pauseBtn) {
       controls.classList.toggle("hidden", !busy);
       pauseBtn.textContent = fillControl.paused ? "▶ Resume" : "❚❚ Pause";
@@ -10070,11 +10199,11 @@
 
   function showAiStatus(text) {
     if (window.self !== window.top) {
-      window.top.postMessage({ source: "askjobs-extension", type: "remote-ai-status", text }, "*");
+      window.top.postMessage({ source: "dsautoapply-extension", type: "remote-ai-status", text }, "*");
       return;
     }
     if (!sidebarShadow) return;
-    const status = sidebarShadow.querySelector("#askjobs-ai-status");
+    const status = sidebarShadow.querySelector("#dsautoapply-ai-status");
     if (!status) return;
     status.textContent = text;
     status.classList.toggle("hidden", !text);
@@ -10357,7 +10486,7 @@
       await runQualificationAnswerPass(items);
     } catch (error) {
       if (error !== FILL_STOPPED) throw error;
-      console.log("[AskJobs] AI-fill stopped by the user");
+      console.log("[DsAutoapply] AI-fill stopped by the user");
     } finally {
       aiFillRunning = false;
       setBusy("ai", false);
@@ -10376,7 +10505,7 @@
     const id = `${Date.now()}-${remoteSuggestionIdCounter++}`;
     pendingRemoteInserts.set(id, onInsert);
     window.top.postMessage(
-      { source: "askjobs-extension", type: "remote-suggestion", id, questionText, previewText, editable },
+      { source: "dsautoapply-extension", type: "remote-suggestion", id, questionText, previewText, editable },
       "*"
     );
   }
@@ -10430,7 +10559,7 @@
   // whichever frame originated a suggestion (only acted on in non-top
   // frames, since only they hold the real callback).
   window.addEventListener("message", (event) => {
-    if (event.data?.source !== "askjobs-extension") return;
+    if (event.data?.source !== "dsautoapply-extension") return;
 
     if (window.self === window.top) {
       if (event.data.type === "remote-field-result") {
@@ -10444,7 +10573,7 @@
         remoteSuggestionSources.set(id, event.source);
         showSuggestionCard(questionText, previewText, editable, (finalValue) => {
           remoteSuggestionSources.get(id)?.postMessage(
-            { source: "askjobs-extension", type: "remote-insert-request", id, finalValue },
+            { source: "dsautoapply-extension", type: "remote-insert-request", id, finalValue },
             "*"
           );
           remoteSuggestionSources.delete(id);
@@ -10467,7 +10596,7 @@
       // genuinely NEW result recorded after this point still also pushes
       // into localResultHistory correctly for any later resend request.
       for (const { status, label, detail } of localResultHistory) {
-        window.top.postMessage({ source: "askjobs-extension", type: "remote-field-result", status, label, detail }, "*");
+        window.top.postMessage({ source: "dsautoapply-extension", type: "remote-field-result", status, label, detail }, "*");
       }
     } else if (event.data.type === "remote-fill-control") {
       setFillControl(event.data.change || {});
@@ -10494,7 +10623,7 @@
     else handleAiFillClick();
     for (const iframe of document.querySelectorAll("iframe")) {
       try {
-        iframe.contentWindow?.postMessage({ source: "askjobs-extension", type }, "*");
+        iframe.contentWindow?.postMessage({ source: "dsautoapply-extension", type }, "*");
       } catch {
         // Cross-origin iframe whose contentWindow rejected the call — this
         // frame's own fields (if any) already got handled above regardless.
@@ -10708,7 +10837,7 @@
     });
 
     if (!response?.ok) {
-      console.warn("[AskJobs] classify-fields failed:", response);
+      console.warn("[DsAutoapply] classify-fields failed:", response);
       // Confirmed real: generating a new extension token (Consultant app's
       // Extension page) silently revokes whatever token this tab already
       // has cached — every subsequent AI call then 401s, which used to show
@@ -10782,7 +10911,7 @@
   function renderSuggestList() {
     if (window.self !== window.top) return;
     injectSidebar();
-    const host = sidebarShadow?.querySelector("#askjobs-suggest-list");
+    const host = sidebarShadow?.querySelector("#dsautoapply-suggest-list");
     if (!host) return;
     host.textContent = "";
     if (suggestRows.size === 0) return;
@@ -11069,7 +11198,7 @@
     });
 
     if (!response?.ok) {
-      console.warn("[AskJobs] answer-qualification-questions failed:", response);
+      console.warn("[DsAutoapply] answer-qualification-questions failed:", response);
       // A 401 here means the extension's own token is stale (see the
       // matching comment in runClassificationPass) — not a network/AI
       // problem, so it gets a distinct, actionable message instead of
@@ -11095,7 +11224,7 @@
   }
 
   // EDUCATION_FIELD_MATCHERS/CERTIFICATION_FIELD_MATCHERS/WEBSITE_FIELD_MATCHERS
-  // (defined above, reused unchanged from OG) read entries by exact property
+  // (defined above) read entries by exact property
   // name (entryData[key] in fillRepeatedEntries) — this reshapes our raw
   // Candidate.education/certifications fields into the property names those
   // matchers already expect, rather than touching the matcher lists
@@ -11212,7 +11341,7 @@
     handoff.pickedCompanyName = companyName;
     handoff.companyName = pageCompany;
     handoff.jobTitle = pageJobTitle() || handoff.jobTitle;
-    console.warn("[AskJobs] picked job is for", companyName, "but this page is", pageCompany || "(unknown employer)", "— answering for the page's company; resume unchanged");
+    console.warn("[DsAutoapply] picked job is for", companyName, "but this page is", pageCompany || "(unknown employer)", "— answering for the page's company; resume unchanged");
     recordResult(
       "skipped",
       "Job check",
@@ -11238,7 +11367,7 @@
     // companyName from the start.
     if (pendingHandoff?.jobId && !pendingHandoff.companyName) {
       const jobResult = await sendMessage({ type: "API_FETCH", path: `/api/v1/jobs/${pendingHandoff.jobId}` });
-      console.log("[AskJobs] backfilling companyName/jobTitle from job for manual-picker handoff:", jobResult);
+      console.log("[DsAutoapply] backfilling companyName/jobTitle from job for manual-picker handoff:", jobResult);
       // Confirmed real (Mattel/SmartRecruiters): pendingHandoff is a shared,
       // module-level variable — a second concurrent call into this same
       // function (e.g. two near-simultaneous loadCandidateContextAndFill
@@ -11254,15 +11383,15 @@
     reconcileJobWithPage(pendingHandoff);
 
     const profileResult = await sendMessage({ type: "API_FETCH", path: `/api/v1/candidates/${candidateId}` });
-    console.log("[AskJobs] candidate profile fetch result:", profileResult);
+    console.log("[DsAutoapply] candidate profile fetch result:", profileResult);
     if (!profileResult?.ok) {
-      console.warn("[AskJobs] not connected or candidate fetch failed — stopping. Check the extension's Options page for a saved token.");
+      console.warn("[DsAutoapply] not connected or candidate fetch failed — stopping. Check the extension's Options page for a saved token.");
       return;
     }
 
     profile = profileResult.data ? adaptCandidateProfile(profileResult.data) : null;
     if (!profile) {
-      console.warn("[AskJobs] candidate fetch succeeded but returned no data:", profileResult.data);
+      console.warn("[DsAutoapply] candidate fetch succeeded but returned no data:", profileResult.data);
       return;
     }
 
@@ -11276,7 +11405,7 @@
     // categories — user's explicit choice — and auto-fills directly too (see
     // isRaceOrEthnicityQuestion).
     const eeoResult = await sendMessage({ type: "API_FETCH", path: `/api/v1/candidates/${candidateId}/eeo` });
-    console.log("[AskJobs] candidate EEO fetch result:", eeoResult);
+    console.log("[DsAutoapply] candidate EEO fetch result:", eeoResult);
     const eeo = eeoResult?.ok ? eeoResult.data || {} : {};
     eeoProfile = eeo;
 
@@ -11373,7 +11502,7 @@
     const ask = () => {
       for (const iframe of document.querySelectorAll("iframe")) {
         try {
-          iframe.contentWindow?.postMessage({ source: "askjobs-extension", type: "remote-request-resend" }, "*");
+          iframe.contentWindow?.postMessage({ source: "dsautoapply-extension", type: "remote-request-resend" }, "*");
         } catch {
           // Cross-origin iframe whose contentWindow rejected the call — nothing to do here.
         }
@@ -11385,7 +11514,7 @@
   }
 
   async function init() {
-    console.log("[AskJobs] content script loaded on", location.hostname);
+    console.log("[DsAutoapply] content script loaded on", location.hostname);
     requestResendFromChildFrames();
 
     // Belt-and-suspenders for the common case (manifest content_scripts.matches
@@ -11395,13 +11524,13 @@
     // passed so background.js can additionally accept a runtime-granted
     // permission for this exact site, not just the static list.
     const supportCheck = await sendMessage({ type: "IS_SITE_SUPPORTED", hostname: location.hostname, origin: location.origin });
-    console.log("[AskJobs] site supported?", supportCheck);
+    console.log("[DsAutoapply] site supported?", supportCheck);
     if (!supportCheck?.supported) return;
 
     // A single check here loses a real race almost every time: the new tab
     // opens (and this script runs) IMMEDIATELY on "Apply with Autofill"
     // click, synchronously, to dodge the popup blocker — but the actual
-    // handoff message isn't sent from the AskJobs tab until AFTER PDF
+    // handoff message isn't sent from the Consultant app's tab until AFTER PDF
     // generation, a Firebase Storage upload, and the backend save all
     // finish, which can take several real seconds. Poll for a few seconds
     // instead of checking once, so this tab is still around by the time
@@ -11435,13 +11564,12 @@
     // actual same-day session, however long it runs.
     const HANDOFF_MAX_AGE_MS = 24 * 60 * 60 * 1000;
     if (pendingHandoff && Date.now() - (pendingHandoff.receivedAt || 0) > HANDOFF_MAX_AGE_MS) {
-      console.log("[AskJobs] pending handoff is more than 24 hours old — treating as stale/expired:", pendingHandoff);
+      console.log("[DsAutoapply] pending handoff is more than 24 hours old — treating as stale/expired:", pendingHandoff);
       pendingHandoff = null;
     }
-    console.log("[AskJobs] pending handoff:", pendingHandoff);
+    console.log("[DsAutoapply] pending handoff:", pendingHandoff);
 
-    // Unlike OG (any logged-in user can autofill their own profile), every
-    // session here is scoped to one specific candidate application — there's
+    // Every session here is scoped to one specific candidate application — there's
     // no "whoever's logged in" fallback, so without a handoff there's
     // nothing to autofill from at all. The popup's manual candidate picker
     // (see the FILL_FOR_CANDIDATE handler below) covers exactly this case —
@@ -11449,7 +11577,7 @@
     // button, so no handoff was ever queued for this tab.
     if (!pendingHandoff?.candidateId) {
       console.warn(
-        '[AskJobs] no pending handoff for this tab — open this page via "Apply" from the Consultant app, or pick a candidate from the extension popup.',
+        '[DsAutoapply] no pending handoff for this tab — open this page via "Apply" from the Consultant app, or pick a candidate from the extension popup.',
       );
       return;
     }

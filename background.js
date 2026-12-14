@@ -1,10 +1,10 @@
 /**
- * AskJobs Apply with Autofill — background service worker.
+ * DsAutoapply Apply with Autofill — background service worker.
  *
  * Owns three things content scripts never touch directly:
  *  - the extension's personal access token (PAT)
- *  - the job/resume handoff from askjobs.ai (externally_connectable)
- *  - all API calls to the AskJobs backend (centralized here so the raw PAT
+ *  - the job/resume handoff from the Consultant app (externally_connectable)
+ *  - all API calls to the Backend (centralized here so the raw PAT
  *    never has to be passed into a content script's page-adjacent context)
  */
 
@@ -476,7 +476,7 @@ async function syncManualSiteScript() {
 function queueManualSiteSync() {
   manualSitesSync = manualSitesSync
     .then(syncManualSiteScript)
-    .catch((error) => console.error("[AskJobs] manual-site script sync failed:", error));
+    .catch((error) => console.error("[DsAutoapply] manual-site script sync failed:", error));
 }
 
 chrome.runtime.onInstalled.addListener(queueManualSiteSync);

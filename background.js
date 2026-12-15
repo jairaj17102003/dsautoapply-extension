@@ -31,9 +31,20 @@ function isHostnameSupported(hostname, supportedHosts) {
   );
 }
 
+// Builds from before the 2026-12 rename saved the token under
+// LEGACY_TOKEN_KEY. It is moved to TOKEN_KEY on first read, so recruiters
+// stay connected across the update without pasting their token again.
+const TOKEN_KEY = "dsautoapply_pat";
+const LEGACY_TOKEN_KEY = "askjobs_pat";
+
 async function getToken() {
-  const { askjobs_pat: token } = await chrome.storage.local.get("askjobs_pat");
-  return token || null;
+  const stored = await chrome.storage.local.get([TOKEN_KEY, LEGACY_TOKEN_KEY]);
+  if (stored[TOKEN_KEY]) return stored[TOKEN_KEY];
+  const legacy = stored[LEGACY_TOKEN_KEY];
+  if (!legacy) return null;
+  await chrome.storage.local.set({ [TOKEN_KEY]: legacy });
+  await chrome.storage.local.remove(LEGACY_TOKEN_KEY);
+  return legacy;
 }
 
 async function apiFetch(path, options = {}) {
@@ -300,8 +311,11 @@ async function setLastUsedCandidate(candidateId) {
 }
 
 // Handoff from the Consultant app when a consultant clicks "Apply".
+// ASKJOBS_APPLY_HANDOFF is the pre-rename name, still accepted so either
+// version of the Consultant app reaches this extension.
+const HANDOFF_MESSAGE_TYPES = ["DSAUTOAPPLY_APPLY_HANDOFF", "ASKJOBS_APPLY_HANDOFF"];
 chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
-  if (message?.type !== "ASKJOBS_APPLY_HANDOFF") return;
+  if (!HANDOFF_MESSAGE_TYPES.includes(message?.type)) return;
 
   (async () => {
     const { candidateId, jobId, resumeVersionId, hostname, companyName, jobTitle } = message;
@@ -333,12 +347,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         break;
       }
       case "SET_TOKEN": {
-        await chrome.storage.local.set({ askjobs_pat: message.token });
+        await chrome.storage.local.set({ [TOKEN_KEY]: message.token });
+        await chrome.storage.local.remove(LEGACY_TOKEN_KEY);
         sendResponse({ ok: true });
         break;
       }
       case "CLEAR_TOKEN": {
-        await chrome.storage.local.remove("askjobs_pat");
+        await chrome.storage.local.remove([TOKEN_KEY, LEGACY_TOKEN_KEY]);
         sendResponse({ ok: true });
         break;
       }
@@ -440,10 +455,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // extension at all, so the sidebar "disappeared" and the console stayed
 // empty. Registering the script for every manually-granted origin makes
 // those sites load it on every page, exactly like the built-in ones.
-const MANUAL_SITES_SCRIPT_ID = "askjobs-manual-sites";
+const MANUAL_SITES_SCRIPT_ID = "dsautoapply-manual-sites";
+// Registered by builds from before the 2026-12 rename. Registrations persist
+// across sessions, so the old one is removed here or those sites would get
+// the script from both registrations.
+const LEGACY_MANUAL_SITES_SCRIPT_ID = "askjobs-manual-sites";
 let manualSitesSync = Promise.resolve();
 
 async function syncManualSiteScript() {
+  const legacy = await chrome.scripting.getRegisteredContentScripts({ ids: [LEGACY_MANUAL_SITES_SCRIPT_ID] });
+  if (legacy.length) await chrome.scripting.unregisterContentScripts({ ids: [LEGACY_MANUAL_SITES_SCRIPT_ID] });
+
   const manifest = chrome.runtime.getManifest();
   const builtIn = new Set([
     ...(manifest.host_permissions || []),
@@ -458,7 +480,7 @@ async function syncManualSiteScript() {
     return;
   }
   // Same shape as the manifest's own content_scripts entry. Double injection
-  // is harmless either way (window.__askjobsAutofillInjected guard).
+  // is harmless either way (window.__dsautoapplyAutofillInjected guard).
   const script = {
     id: MANUAL_SITES_SCRIPT_ID,
     js: ["content-script.js"],

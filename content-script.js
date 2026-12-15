@@ -9,8 +9,8 @@
  * Never auto-submits; the user always clicks submit themselves.
  */
 (function () {
-  if (window.__askjobsAutofillInjected) return;
-  window.__askjobsAutofillInjected = true;
+  if (window.__dsautoapplyAutofillInjected) return;
+  window.__dsautoapplyAutofillInjected = true;
 
   // Brand shown in the on-page panel — read from THIS extension's own
   // manifest short_name ("DsAutoapply Autofill"), so a renamed build needs
@@ -3408,7 +3408,7 @@
   // the tile empty and reloads anyway.
   const RESUME_TILE_TEXT = /^(upload|attach|add) (a |your )?(resume|cv|resume cv)$/;
   const COVER_TILE_TEXT = /^(upload|attach|add) (a |your )?cover letter$/;
-  const TILE_UPLOAD_CAP_KEY = `askjobs-tile-uploads:${location.hostname}`;
+  const TILE_UPLOAD_CAP_KEY = `dsautoapply-tile-uploads:${location.hostname}`;
   function tileUploadsSoFar() {
     try {
       return Number(sessionStorage.getItem(TILE_UPLOAD_CAP_KEY) || 0);

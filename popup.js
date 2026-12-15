@@ -20,7 +20,7 @@ function originPatternFor(url) {
 }
 
 // Re-injects content-script.js (safe no-op if it's already alive — see its
-// own window.__askjobsAutofillInjected guard) then sends it a message.
+// own window.__dsautoapplyAutofillInjected guard) then sends it a message.
 // Shared by both "Fill this application" and the manual candidate picker —
 // either one needs the script actually present in the tab, which a prior
 // page reload or step navigation may have wiped out.
